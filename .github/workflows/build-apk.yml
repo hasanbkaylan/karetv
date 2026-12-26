@@ -88,54 +88,54 @@ jobs:
               android.nonTransitiveRClass=true
           """)
 
-          write("app/build.gradle.kts", f"""\
-              plugins {{
+          write("app/build.gradle.kts", """\
+              plugins {
                   id("com.android.application")
                   id("org.jetbrains.kotlin.android")
-              }}
+              }
 
-              android {{
+              android {
                   namespace = "com.karetv.tv"
                   compileSdk = 34
 
-                  defaultConfig {{
+                  defaultConfig {
                       applicationId = "com.karetv.tv"
                       minSdk = 21
                       targetSdk = 34
-                      versionCode = {v_code}
-                      versionName = "{v_name}"
-                  }}
+                      versionCode = __V_CODE__
+                      versionName = "__V_NAME__"
+                  }
 
-                  buildTypes {{
-                      release {{
+                  buildTypes {
+                      release {
                           isMinifyEnabled = true
                           isShrinkResources = true
                           proguardFiles(
                               getDefaultProguardFile("proguard-android-optimize.txt"),
                               "proguard-rules.pro"
                           )
-                      }}
-                      debug {{
+                      }
+                      debug {
                           isMinifyEnabled = false
-                      }}
-                  }}
+                      }
+                  }
 
-                  compileOptions {{
+                  compileOptions {
                       sourceCompatibility = JavaVersion.VERSION_17
                       targetCompatibility = JavaVersion.VERSION_17
-                  }}
-                  kotlinOptions {{
+                  }
+                  kotlinOptions {
                       jvmTarget = "17"
-                  }}
-              }}
+                  }
+              }
 
-              dependencies {{
+              dependencies {
                   implementation("androidx.core:core-ktx:1.13.1")
                   implementation("androidx.appcompat:appcompat:1.7.0")
                   implementation("androidx.recyclerview:recyclerview:1.3.2")
                   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-              }}
-          """)
+              }
+          """.replace("__V_CODE__", v_code).replace("__V_NAME__", v_name))
 
           write("app/proguard-rules.pro", "")
 
@@ -197,7 +197,6 @@ jobs:
               </resources>
           """)
 
-          # Ozel KareTV vektor logosu
           write("app/src/main/res/drawable/ic_karetv_logo.xml", """\
               <?xml version="1.0" encoding="utf-8"?>
               <vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -219,7 +218,6 @@ jobs:
               </vector>
           """)
 
-          # Android TV Banner (320x180)
           write("app/src/main/res/drawable/karetv_banner.xml", """\
               <?xml version="1.0" encoding="utf-8"?>
               <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
@@ -503,7 +501,7 @@ jobs:
               }
           """)
 
-          write("app/src/main/java/com/karetv/tv/MainActivity.kt", f"""\
+          write("app/src/main/java/com/karetv/tv/MainActivity.kt", """\
               package com.karetv.tv
 
               import android.content.Intent
@@ -531,7 +529,7 @@ jobs:
               import kotlinx.coroutines.launch
               import kotlinx.coroutines.withContext
 
-              class MainActivity : AppCompatActivity() {{
+              class MainActivity : AppCompatActivity() {
                   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
                   private lateinit var contentContainer: LinearLayout
                   private lateinit var statusText: TextView
@@ -540,26 +538,26 @@ jobs:
                   private var cachedRepoName: String = "Kekik-cloudstream"
                   private var activeTab: String = "home"
 
-                  override fun onCreate(savedInstanceState: Bundle?) {{
+                  override fun onCreate(savedInstanceState: Bundle?) {
                       super.onCreate(savedInstanceState)
 
-                      val root = LinearLayout(this).apply {{
+                      val root = LinearLayout(this).apply {
                           orientation = LinearLayout.VERTICAL
                           setBackgroundColor(Color.parseColor("#0A0D14"))
                           setPadding(36, 22, 36, 22)
-                      }}
+                      }
 
-                      val topBar = LinearLayout(this).apply {{
+                      val topBar = LinearLayout(this).apply {
                           orientation = LinearLayout.HORIZONTAL
                           gravity = Gravity.CENTER_VERTICAL
                           setPadding(0, 0, 0, 18)
-                      }}
+                      }
 
-                      val logo = ImageView(this).apply {{
+                      val logo = ImageView(this).apply {
                           setImageResource(R.drawable.ic_karetv_logo)
-                          layoutParams = LinearLayout.LayoutParams(56, 56).apply {{ rightMargin = 16 }}
-                      }}
-                      val brand = TextView(this).apply {{
+                          layoutParams = LinearLayout.LayoutParams(56, 56).apply { rightMargin = 16 }
+                      }
+                      val brand = TextView(this).apply {
                           text = "KareTV"
                           textSize = 24f
                           typeface = Typeface.DEFAULT_BOLD
@@ -567,34 +565,34 @@ jobs:
                           layoutParams = LinearLayout.LayoutParams(
                               LinearLayout.LayoutParams.WRAP_CONTENT,
                               LinearLayout.LayoutParams.WRAP_CONTENT
-                          ).apply {{ rightMargin = 32 }}
-                      }}
+                          ).apply { rightMargin = 32 }
+                      }
                       topBar.addView(logo)
                       topBar.addView(brand)
 
-                      val navHome = navButton("Ana Sayfa") {{ activeTab = "home"; renderHome() }}
-                      val navSearch = navButton("Ara") {{ activeTab = "search"; renderSearch() }}
-                      val navContinue = navButton("Devam Et") {{ activeTab = "continue"; renderContinue() }}
-                      val navPlugins = navButton("Eklentiler") {{ activeTab = "plugins"; renderPlugins() }}
+                      val navHome = navButton("Ana Sayfa") { activeTab = "home"; renderHome() }
+                      val navSearch = navButton("Ara") { activeTab = "search"; renderSearch() }
+                      val navContinue = navButton("Devam Et") { activeTab = "continue"; renderContinue() }
+                      val navPlugins = navButton("Eklentiler") { activeTab = "plugins"; renderPlugins() }
                       topBar.addView(navHome)
                       topBar.addView(navSearch)
                       topBar.addView(navContinue)
                       topBar.addView(navPlugins)
 
-                      statusText = TextView(this).apply {{
-                          text = "v{v_name}  •  Kekik-cloudstream yukleniyor..."
+                      statusText = TextView(this).apply {
+                          text = "v__V_NAME__  •  Kekik-cloudstream yukleniyor..."
                           textSize = 12f
                           setTextColor(Color.parseColor("#93C5FD"))
                           gravity = Gravity.END
                           layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                      }}
+                      }
                       topBar.addView(statusText)
                       root.addView(topBar)
 
-                      contentContainer = LinearLayout(this).apply {{
+                      contentContainer = LinearLayout(this).apply {
                           orientation = LinearLayout.VERTICAL
-                      }}
-                      val scroll = ScrollView(this).apply {{
+                      }
+                      val scroll = ScrollView(this).apply {
                           addView(
                               contentContainer,
                               ViewGroup.LayoutParams(
@@ -602,39 +600,39 @@ jobs:
                                   ViewGroup.LayoutParams.WRAP_CONTENT
                               )
                           )
-                      }}
+                      }
                       root.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
                       setContentView(root)
                       navHome.requestFocus()
 
-                      scope.launch {{
-                          val (name, list) = withContext(Dispatchers.IO) {{ KareTvData.fetchRepoPlugins() }}
+                      scope.launch {
+                          val (name, list) = withContext(Dispatchers.IO) { KareTvData.fetchRepoPlugins() }
                           cachedRepoName = name
                           cachedPlugins = list
-                          statusText.text = "v{v_name}  •  $name (${{list.size}} kaynak)"
+                          statusText.text = "v__V_NAME__  •  " + name + " (" + list.size + " kaynak)"
                           if (activeTab == "plugins") renderPlugins()
-                      }}
+                      }
 
                       renderHome()
-                  }}
+                  }
 
-                  override fun onResume() {{
+                  override fun onResume() {
                       super.onResume()
                       if (activeTab == "continue") renderContinue()
-                  }}
+                  }
 
-                  override fun onDestroy() {{
+                  override fun onDestroy() {
                       super.onDestroy()
                       scope.cancel()
-                  }}
+                  }
 
-                  private fun navButton(label: String, onClick: () -> Unit): Button {{
-                      val bg = GradientDrawable().apply {{
+                  private fun navButton(label: String, onClick: () -> Unit): Button {
+                      val bg = GradientDrawable().apply {
                           cornerRadius = 18f
                           setColor(Color.parseColor("#161E2E"))
                           setStroke(2, Color.parseColor("#25334F"))
-                      }}
-                      return Button(this).apply {{
+                      }
+                      return Button(this).apply {
                           text = label
                           textSize = 14f
                           isAllCaps = false
@@ -646,59 +644,59 @@ jobs:
                           layoutParams = LinearLayout.LayoutParams(
                               LinearLayout.LayoutParams.WRAP_CONTENT,
                               LinearLayout.LayoutParams.WRAP_CONTENT
-                          ).apply {{ rightMargin = 12 }}
-                          setOnFocusChangeListener {{ v, hasFocus ->
+                          ).apply { rightMargin = 12 }
+                          setOnFocusChangeListener { v, hasFocus ->
                               bg.setColor(Color.parseColor(if (hasFocus) "#2563EB" else "#161E2E"))
                               bg.setStroke(if (hasFocus) 3 else 2, Color.parseColor(if (hasFocus) "#93C5FD" else "#25334F"))
                               v.scaleX = if (hasFocus) 1.06f else 1.0f
                               v.scaleY = if (hasFocus) 1.06f else 1.0f
-                          }}
-                          setOnClickListener {{ onClick() }}
-                      }}
-                  }}
+                          }
+                          setOnClickListener { onClick() }
+                      }
+                  }
 
-                  private fun renderHome() {{
+                  private fun renderHome() {
                       contentContainer.removeAllViews()
                       val continueList = KareTvData.getWatchList(this)
-                      if (continueList.isNotEmpty()) {{
-                          val items = continueList.map {{
+                      if (continueList.isNotEmpty()) {
+                          val items = continueList.map {
                               MediaItem(it.id, it.title, it.type, it.year, it.rating, it.posterUrl, it.description)
-                          }}
+                          }
                           addShelf("İzlemeye Devam Et", items)
-                      }}
+                      }
 
-                      val loading = TextView(this).apply {{
+                      val loading = TextView(this).apply {
                           text = "IMDb/Cinemeta vitrini yükleniyor..."
                           textSize = 16f
                           setTextColor(Color.parseColor("#94A3B8"))
                           setPadding(0, 16, 0, 16)
-                      }}
+                      }
                       contentContainer.addView(loading)
 
-                      scope.launch {{
-                          val movies = withContext(Dispatchers.IO) {{ KareTvData.fetchCatalog("movie") }}
-                          val series = withContext(Dispatchers.IO) {{ KareTvData.fetchCatalog("series") }}
+                      scope.launch {
+                          val movies = withContext(Dispatchers.IO) { KareTvData.fetchCatalog("movie") }
+                          val series = withContext(Dispatchers.IO) { KareTvData.fetchCatalog("series") }
                           contentContainer.removeView(loading)
                           if (movies.isNotEmpty()) addShelf("Popüler Filmler", movies)
                           if (series.isNotEmpty()) addShelf("Popüler Diziler", series)
-                          if (movies.isEmpty() && series.isEmpty()) {{
-                              contentContainer.addView(TextView(this@MainActivity).apply {{
+                          if (movies.isEmpty() && series.isEmpty()) {
+                              contentContainer.addView(TextView(this@MainActivity).apply {
                                   text = "İnternet bağlantısı kontrol ediliyor..."
                                   setTextColor(Color.parseColor("#F87171"))
                                   textSize = 16f
-                              }})
-                          }}
-                      }}
-                  }}
+                              })
+                          }
+                      }
+                  }
 
-                  private fun renderSearch() {{
+                  private fun renderSearch() {
                       contentContainer.removeAllViews()
-                      val searchRow = LinearLayout(this).apply {{
+                      val searchRow = LinearLayout(this).apply {
                           orientation = LinearLayout.HORIZONTAL
                           gravity = Gravity.CENTER_VERTICAL
                           setPadding(0, 6, 0, 18)
-                      }}
-                      val input = EditText(this).apply {{
+                      }
+                      val input = EditText(this).apply {
                           hint = "Film veya dizi adı yazın (örn: Toy Story)"
                           setHintTextColor(Color.parseColor("#64748B"))
                           setTextColor(Color.WHITE)
@@ -706,96 +704,96 @@ jobs:
                           setPadding(24, 16, 24, 16)
                           isSingleLine = true
                           imeOptions = EditorInfo.IME_ACTION_SEARCH
-                          layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {{
+                          layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                               rightMargin = 14
-                          }}
-                      }}
-                      val resultsBox = LinearLayout(this).apply {{ orientation = LinearLayout.VERTICAL }}
-                      val goSearch = {{
+                          }
+                      }
+                      val resultsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                      val goSearch = {
                           val q = input.text.toString().trim()
-                          if (q.isNotEmpty()) {{
+                          if (q.isNotEmpty()) {
                               resultsBox.removeAllViews()
-                              val info = TextView(this).apply {{
-                                  text = "\"$q\" aranıyor..."
+                              val info = TextView(this).apply {
+                                  text = q + " aranıyor..."
                                   setTextColor(Color.parseColor("#93C5FD"))
                                   setPadding(0, 8, 0, 12)
-                              }}
+                              }
                               resultsBox.addView(info)
-                              scope.launch {{
-                                  val m = withContext(Dispatchers.IO) {{ KareTvData.fetchCatalog("movie", q) }}
-                                  val s = withContext(Dispatchers.IO) {{ KareTvData.fetchCatalog("series", q) }}
+                              scope.launch {
+                                  val m = withContext(Dispatchers.IO) { KareTvData.fetchCatalog("movie", q) }
+                                  val s = withContext(Dispatchers.IO) { KareTvData.fetchCatalog("series", q) }
                                   resultsBox.removeView(info)
-                                  if (m.isNotEmpty()) addShelfInto(resultsBox, "Filmler ($q)", m)
-                                  if (s.isNotEmpty()) addShelfInto(resultsBox, "Diziler ($q)", s)
-                                  if (m.isEmpty() && s.isEmpty()) {{
-                                      resultsBox.addView(TextView(this@MainActivity).apply {{
+                                  if (m.isNotEmpty()) addShelfInto(resultsBox, "Filmler (" + q + ")", m)
+                                  if (s.isNotEmpty()) addShelfInto(resultsBox, "Diziler (" + q + ")", s)
+                                  if (m.isEmpty() && s.isEmpty()) {
+                                      resultsBox.addView(TextView(this@MainActivity).apply {
                                           text = "Sonuç bulunamadı."
                                           setTextColor(Color.parseColor("#94A3B8"))
-                                      }})
-                                  }}
-                              }}
-                          }}
-                      }}
-                      val searchBtn = navButton("Ara") {{ goSearch() }}
-                      input.setOnEditorActionListener {{ _, actionId, _ ->
-                          if (actionId == EditorInfo.IME_ACTION_SEARCH) {{ goSearch(); true }} else false
-                      }}
+                                      })
+                                  }
+                              }
+                          }
+                      }
+                      val searchBtn = navButton("Ara") { goSearch() }
+                      input.setOnEditorActionListener { _, actionId, _ ->
+                          if (actionId == EditorInfo.IME_ACTION_SEARCH) { goSearch(); true } else false
+                      }
                       searchRow.addView(input)
                       searchRow.addView(searchBtn)
                       contentContainer.addView(searchRow)
                       contentContainer.addView(resultsBox)
                       input.requestFocus()
-                  }}
+                  }
 
-                  private fun renderContinue() {{
+                  private fun renderContinue() {
                       contentContainer.removeAllViews()
                       val list = KareTvData.getWatchList(this)
-                      if (list.isEmpty()) {{
-                          contentContainer.addView(TextView(this).apply {{
+                      if (list.isEmpty()) {
+                          contentContainer.addView(TextView(this).apply {
                               text = "Henüz izlemeye devam ettiğin bir içerik yok."
                               textSize = 17f
                               setTextColor(Color.parseColor("#94A3B8"))
                               setPadding(0, 20, 0, 0)
-                          }})
+                          })
                           return
-                      }}
-                      val items = list.map {{
+                      }
+                      val items = list.map {
                           MediaItem(it.id, it.title, it.type, it.year, it.rating, it.posterUrl, it.description)
-                      }}
+                      }
                       addShelf("İzlemeye Devam Et", items)
-                  }}
+                  }
 
-                  private fun renderPlugins() {{
+                  private fun renderPlugins() {
                       contentContainer.removeAllViews()
-                      contentContainer.addView(TextView(this).apply {{
-                          text = "Otomatik Eklenen Depo: $cachedRepoName (${{cachedPlugins.size}} eklenti)"
+                      contentContainer.addView(TextView(this).apply {
+                          text = "Otomatik Eklenen Depo: " + cachedRepoName + " (" + cachedPlugins.size + " eklenti)"
                           textSize = 20f
                           typeface = Typeface.DEFAULT_BOLD
                           setTextColor(Color.WHITE)
                           setPadding(0, 0, 0, 12)
-                      }})
-                      contentContainer.addView(TextView(this).apply {{
+                      })
+                      contentContainer.addView(TextView(this).apply {
                           text = KareTvData.DEFAULT_REPO_URL
                           textSize = 12f
                           setTextColor(Color.parseColor("#60A5FA"))
                           setPadding(0, 0, 0, 18)
-                      }})
-                      if (cachedPlugins.isEmpty()) {{
-                          contentContainer.addView(TextView(this).apply {{
+                      })
+                      if (cachedPlugins.isEmpty()) {
+                          contentContainer.addView(TextView(this).apply {
                               text = "Kaynak listesi çekiliyor veya bağlantı yok..."
                               setTextColor(Color.parseColor("#94A3B8"))
-                          }})
+                          })
                           return
-                      }}
-                      cachedPlugins.forEach {{ p ->
-                          val cardBg = GradientDrawable().apply {{
+                      }
+                      cachedPlugins.forEach { p ->
+                          val cardBg = GradientDrawable().apply {
                               cornerRadius = 12f
                               setColor(Color.parseColor("#131A29"))
                               setStroke(2, Color.parseColor("#1E293B"))
-                          }}
-                          val row = TextView(this).apply {{
+                          }
+                          val row = TextView(this).apply {
                               val badge = if (p.status == 1) "Aktif" else "Bakım"
-                              text = "${{p.name}}  [$badge]   ${{p.description}}"
+                              text = p.name + "  [" + badge + "]   " + p.description
                               textSize = 14f
                               setTextColor(Color.WHITE)
                               background = cardBg
@@ -804,63 +802,63 @@ jobs:
                               layoutParams = LinearLayout.LayoutParams(
                                   LinearLayout.LayoutParams.MATCH_PARENT,
                                   LinearLayout.LayoutParams.WRAP_CONTENT
-                              ).apply {{ bottomMargin = 8 }}
-                              setOnFocusChangeListener {{ _, hasFocus ->
+                              ).apply { bottomMargin = 8 }
+                              setOnFocusChangeListener { _, hasFocus ->
                                   cardBg.setStroke(if (hasFocus) 3 else 2, Color.parseColor(if (hasFocus) "#3B82F6" else "#1E293B"))
                                   cardBg.setColor(Color.parseColor(if (hasFocus) "#1E293B" else "#131A29"))
-                              }}
-                          }}
+                              }
+                          }
                           contentContainer.addView(row)
-                      }}
-                  }}
+                      }
+                  }
 
-                  private fun addShelf(title: String, items: List<MediaItem>) {{
+                  private fun addShelf(title: String, items: List<MediaItem>) {
                       addShelfInto(contentContainer, title, items)
-                  }}
+                  }
 
-                  private fun addShelfInto(parent: LinearLayout, title: String, items: List<MediaItem>) {{
-                      parent.addView(TextView(this).apply {{
+                  private fun addShelfInto(parent: LinearLayout, title: String, items: List<MediaItem>) {
+                      parent.addView(TextView(this).apply {
                           text = title
                           textSize = 19f
                           typeface = Typeface.DEFAULT_BOLD
                           setTextColor(Color.parseColor("#F1F5F9"))
                           setPadding(0, 14, 0, 10)
-                      }})
-                      val row = LinearLayout(this).apply {{
+                      })
+                      val row = LinearLayout(this).apply {
                           orientation = LinearLayout.HORIZONTAL
                           setPadding(4, 8, 24, 16)
-                      }}
-                      items.forEach {{ item -> row.addView(buildCard(item)) }}
-                      parent.addView(HorizontalScrollView(this).apply {{
+                      }
+                      items.forEach { item -> row.addView(buildCard(item)) }
+                      parent.addView(HorizontalScrollView(this).apply {
                           isHorizontalScrollBarEnabled = false
                           addView(row)
-                      }})
-                  }}
+                      })
+                  }
 
-                  private fun buildCard(item: MediaItem): View {{
-                      val bg = GradientDrawable().apply {{
+                  private fun buildCard(item: MediaItem): View {
+                      val bg = GradientDrawable().apply {
                           cornerRadius = 14f
                           setColor(Color.parseColor("#131A29"))
                           setStroke(2, Color.parseColor("#1E293B"))
-                      }}
-                      val card = LinearLayout(this).apply {{
+                      }
+                      val card = LinearLayout(this).apply {
                           orientation = LinearLayout.VERTICAL
                           isFocusable = true
                           isFocusableInTouchMode = true
                           background = bg
                           setPadding(10, 10, 10, 12)
-                          layoutParams = LinearLayout.LayoutParams(190, LinearLayout.LayoutParams.WRAP_CONTENT).apply {{
+                          layoutParams = LinearLayout.LayoutParams(190, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                               rightMargin = 16
-                          }}
-                          setOnFocusChangeListener {{ v, hasFocus ->
+                          }
+                          setOnFocusChangeListener { v, hasFocus ->
                               bg.setStroke(if (hasFocus) 4 else 2, Color.parseColor(if (hasFocus) "#60A5FA" else "#1E293B"))
                               bg.setColor(Color.parseColor(if (hasFocus) "#1D2A44" else "#131A29"))
                               v.scaleX = if (hasFocus) 1.07f else 1.0f
                               v.scaleY = if (hasFocus) 1.07f else 1.0f
                               v.elevation = if (hasFocus) 12f else 0f
-                          }}
-                          setOnClickListener {{
-                              val intent = Intent(this@MainActivity, DetailActivity::class.java).apply {{
+                          }
+                          setOnClickListener {
+                              val intent = Intent(this@MainActivity, DetailActivity::class.java).apply {
                                   putExtra("id", item.id)
                                   putExtra("title", item.title)
                                   putExtra("type", item.type)
@@ -868,17 +866,17 @@ jobs:
                                   putExtra("rating", item.rating ?: 0.0)
                                   putExtra("posterUrl", item.posterUrl ?: "")
                                   putExtra("description", item.description ?: "")
-                              }}
+                              }
                               startActivity(intent)
-                          }}
-                      }}
+                          }
+                      }
 
-                      val poster = ImageView(this).apply {{
+                      val poster = ImageView(this).apply {
                           scaleType = ImageView.ScaleType.CENTER_CROP
                           setBackgroundColor(Color.parseColor("#0F172A"))
                           layoutParams = LinearLayout.LayoutParams(170, 240)
-                      }}
-                      val name = TextView(this).apply {{
+                      }
+                      val name = TextView(this).apply {
                           text = item.title
                           textSize = 13f
                           typeface = Typeface.DEFAULT_BOLD
@@ -886,31 +884,31 @@ jobs:
                           maxLines = 2
                           ellipsize = TextUtils.TruncateAt.END
                           setPadding(4, 8, 4, 2)
-                      }}
-                      val meta = TextView(this).apply {{
+                      }
+                      val meta = TextView(this).apply {
                           val yr = item.year?.toString() ?: ""
-                          val rt = item.rating?.let {{ "★ $it" }} ?: ""
-                          text = listOf(yr, rt).filter {{ it.isNotEmpty() }}.joinToString("  •  ")
+                          val rt = item.rating?.let { "★ " + it } ?: ""
+                          text = listOf(yr, rt).filter { it.isNotEmpty() }.joinToString("  •  ")
                           textSize = 11f
                           setTextColor(Color.parseColor("#93C5FD"))
                           setPadding(4, 0, 4, 0)
-                      }}
+                      }
 
                       card.addView(poster)
                       card.addView(name)
                       card.addView(meta)
 
                       val pUrl = item.posterUrl
-                      if (!pUrl.isNullOrBlank()) {{
-                          scope.launch {{
-                              val bmp = withContext(Dispatchers.IO) {{ KareTvData.loadBitmap(pUrl) }}
+                      if (!pUrl.isNullOrBlank()) {
+                          scope.launch {
+                              val bmp = withContext(Dispatchers.IO) { KareTvData.loadBitmap(pUrl) }
                               if (bmp != null) poster.setImageBitmap(bmp)
-                          }}
-                      }}
+                          }
+                      }
                       return card
-                  }}
-              }}
-          """)
+                  }
+              }
+          """.replace("__V_NAME__", v_name))
 
           write("app/src/main/java/com/karetv/tv/DetailActivity.kt", """\
               package com.karetv.tv
@@ -975,7 +973,7 @@ jobs:
                       })
                       val metaStr = listOfNotNull(
                           item.year?.toString(),
-                          item.rating?.let { "IMDb ★ $it" },
+                          item.rating?.let { "IMDb ★ " + it },
                           item.id.ifBlank { null }
                       ).joinToString("   •   ")
                       infoCol.addView(TextView(this).apply {
@@ -993,7 +991,7 @@ jobs:
                       })
 
                       val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                      val saveBtn = actionBtn("İzleme Listesine / Devam Et'e Kaydet", "#2563EB") {
+                      val saveBtn = actionBtn("Devam Et'e Kaydet", "#2563EB") {
                           KareTvData.saveWatch(this, item, 120)
                           Toast.makeText(this, "Kaldığın yer kaydedildi!", Toast.LENGTH_SHORT).show()
                       }
