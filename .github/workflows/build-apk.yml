@@ -38,10 +38,23 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: KareTV hafif Android TV projesini olustur
+      - name: Sabit imza anahtari hazirla
+        run: |
+          mkdir -p signing
+          if [ -f "karetv-release.jks" ]; then
+            cp karetv-release.jks signing/karetv.jks
+          else
+            keytool -genkeypair -v -keystore signing/karetv.jks \
+              -alias karetv -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass karetv123 -keypass karetv123 \
+              -dname "CN=KareTV, OU=TV, O=KareTV, L=TR, S=TR, C=TR"
+          fi
+
+      - name: KareTV modern Android TV projesini olustur
         env:
           V_CODE: ${{ steps.version.outputs.code }}
           V_NAME: ${{ steps.version.outputs.name }}
+          REPO_SLUG: ${{ github.repository }}
         run: |
           python3 - << 'PY'
           import os, pathlib, textwrap
@@ -49,6 +62,7 @@ jobs:
           root = pathlib.Path("karetv-app")
           v_code = os.environ["V_CODE"]
           v_name = os.environ["V_NAME"]
+          repo_slug = os.environ["REPO_SLUG"]
 
           def write(rel, content):
               p = root / rel
@@ -104,19 +118,29 @@ jobs:
                       targetSdk = 34
                       versionCode = __V_CODE__
                       versionName = "__V_NAME__"
+                      buildConfigField("String", "GITHUB_REPO", "\\"__REPO_SLUG__\\"")
+                  }
+
+                  buildFeatures {
+                      buildConfig = true
+                  }
+
+                  signingConfigs {
+                      create("karetv") {
+                          storeFile = file("../../signing/karetv.jks")
+                          storePassword = "karetv123"
+                          keyAlias = "karetv"
+                          keyPassword = "karetv123"
+                      }
                   }
 
                   buildTypes {
                       release {
-                          isMinifyEnabled = true
-                          isShrinkResources = true
-                          proguardFiles(
-                              getDefaultProguardFile("proguard-android-optimize.txt"),
-                              "proguard-rules.pro"
-                          )
+                          isMinifyEnabled = false
+                          signingConfig = signingConfigs.getByName("karetv")
                       }
                       debug {
-                          isMinifyEnabled = false
+                          signingConfig = signingConfigs.getByName("karetv")
                       }
                   }
 
@@ -132,18 +156,27 @@ jobs:
               dependencies {
                   implementation("androidx.core:core-ktx:1.13.1")
                   implementation("androidx.appcompat:appcompat:1.7.0")
-                  implementation("androidx.recyclerview:recyclerview:1.3.2")
                   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+                  implementation("androidx.media3:media3-exoplayer:1.4.1")
+                  implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
+                  implementation("androidx.media3:media3-ui:1.4.1")
               }
-          """.replace("__V_CODE__", v_code).replace("__V_NAME__", v_name))
+          """.replace("__V_CODE__", v_code).replace("__V_NAME__", v_name).replace("__REPO_SLUG__", repo_slug))
 
-          write("app/proguard-rules.pro", "")
+          write("app/src/main/res/xml/file_paths.xml", """\
+              <?xml version="1.0" encoding="utf-8"?>
+              <paths>
+                  <external-files-path name="updates" path="updates/" />
+                  <cache-path name="cache_updates" path="updates/" />
+              </paths>
+          """)
 
           write("app/src/main/AndroidManifest.xml", """\
               <?xml version="1.0" encoding="utf-8"?>
               <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
                   <uses-permission android:name="android.permission.INTERNET" />
+                  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
                   <uses-feature android:name="android.software.leanback" android:required="false" />
                   <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -157,6 +190,16 @@ jobs:
                       android:supportsRtl="true"
                       android:theme="@style/Theme.KareTV"
                       android:usesCleartextTraffic="true">
+
+                      <provider
+                          android:name="androidx.core.content.FileProvider"
+                          android:authorities="${applicationId}.fileprovider"
+                          android:exported="false"
+                          android:grantUriPermissions="true">
+                          <meta-data
+                              android:name="android.support.FILE_PROVIDER_PATHS"
+                              android:resource="@xml/file_paths" />
+                      </provider>
 
                       <activity
                           android:name=".MainActivity"
@@ -173,6 +216,12 @@ jobs:
                           android:name=".DetailActivity"
                           android:exported="false"
                           android:screenOrientation="sensorLandscape" />
+
+                      <activity
+                          android:name=".PlayerActivity"
+                          android:exported="false"
+                          android:screenOrientation="sensorLandscape"
+                          android:configChanges="orientation|screenSize|keyboardHidden" />
                   </application>
               </manifest>
           """)
@@ -188,11 +237,11 @@ jobs:
               <?xml version="1.0" encoding="utf-8"?>
               <resources>
                   <style name="Theme.KareTV" parent="Theme.AppCompat.NoActionBar">
-                      <item name="android:windowBackground">#0A0D14</item>
-                      <item name="android:colorPrimary">#3B82F6</item>
-                      <item name="android:colorAccent">#60A5FA</item>
-                      <item name="android:statusBarColor">#0A0D14</item>
-                      <item name="android:navigationBarColor">#0A0D14</item>
+                      <item name="android:windowBackground">#07090F</item>
+                      <item name="android:colorPrimary">#E50914</item>
+                      <item name="android:colorAccent">#38BDF8</item>
+                      <item name="android:statusBarColor">#07090F</item>
+                      <item name="android:navigationBarColor">#07090F</item>
                   </style>
               </resources>
           """)
@@ -205,15 +254,15 @@ jobs:
                   android:viewportWidth="108"
                   android:viewportHeight="108">
                   <path
-                      android:fillColor="#0F172A"
+                      android:fillColor="#0B1020"
                       android:pathData="M24,0 L84,0 Q108,0 108,24 L108,84 Q108,108 84,108 L24,108 Q0,108 0,84 L0,24 Q0,0 24,0 Z" />
                   <path
-                      android:strokeColor="#3B82F6"
+                      android:strokeColor="#38BDF8"
                       android:strokeWidth="6"
                       android:fillColor="#00000000"
                       android:pathData="M24,22 L84,22 Q88,22 88,26 L88,82 Q88,86 84,86 L24,86 Q20,86 20,82 L20,26 Q20,22 24,22 Z" />
                   <path
-                      android:fillColor="#60A5FA"
+                      android:fillColor="#38BDF8"
                       android:pathData="M43,36 L72,54 L43,72 Z" />
               </vector>
           """)
@@ -223,8 +272,8 @@ jobs:
               <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
                   <item>
                       <shape android:shape="rectangle">
-                          <solid android:color="#0F172A" />
-                          <stroke android:width="4dp" android:color="#3B82F6" />
+                          <solid android:color="#0B1020" />
+                          <stroke android:width="4dp" android:color="#38BDF8" />
                           <corners android:radius="16dp" />
                       </shape>
                   </item>
@@ -246,7 +295,30 @@ jobs:
                   val year: Int?,
                   val rating: Double?,
                   val posterUrl: String?,
-                  val description: String?
+                  val backgroundUrl: String? = null,
+                  val description: String? = null
+              )
+
+              data class MediaDetail(
+                  val id: String,
+                  val title: String,
+                  val type: String,
+                  val releaseInfo: String,
+                  val rating: String?,
+                  val runtime: String?,
+                  val posterUrl: String?,
+                  val backgroundUrl: String?,
+                  val description: String?,
+                  val genres: List<String>,
+                  val cast: List<String>,
+                  val directors: List<String>,
+                  val trailerYoutubeId: String?
+              )
+
+              data class StreamOption(
+                  val title: String,
+                  val name: String,
+                  val url: String
               )
 
               data class RepoPlugin(
@@ -265,71 +337,121 @@ jobs:
                   val year: Int?,
                   val rating: Double?,
                   val description: String?,
-                  val positionSec: Int,
+                  val lastStreamUrl: String?,
+                  val positionMs: Long,
+                  val durationMs: Long,
                   val updatedAt: Long
               )
           """)
 
-          write("app/src/main/java/com/karetv/tv/TitleMatcher.kt", """\
+          write("app/src/main/java/com/karetv/tv/KareTvUpdater.kt", """\
               package com.karetv.tv
 
-              import java.text.Normalizer
-              import java.util.Locale
-              import kotlin.math.abs
-              import kotlin.math.max
-              import kotlin.math.min
+              import android.content.Context
+              import android.content.Intent
+              import android.net.Uri
+              import android.os.Build
+              import androidx.core.content.FileProvider
+              import org.json.JSONObject
+              import java.io.File
+              import java.net.HttpURLConnection
+              import java.net.URL
 
-              object TitleMatcher {
-                  private val noise = Regex(
-                      "\\\\b(1080p|720p|4k|uhd|hd|full\\\\s*hd|turkce|dublaj|altyazi|izle|film)\\\\b",
-                      RegexOption.IGNORE_CASE
-                  )
+              data class ReleaseInfo(
+                  val tag: String,
+                  val versionName: String,
+                  val apkUrl: String,
+                  val notes: String
+              )
 
-                  fun normalize(raw: String): String {
-                      val tr = raw
-                          .replace('İ', 'i').replace('I', 'i').replace('ı', 'i')
-                          .replace('Ğ', 'g').replace('ğ', 'g')
-                          .replace('Ş', 's').replace('ş', 's')
-                          .replace('Ç', 'c').replace('ç', 'c')
-                          .replace('Ö', 'o').replace('ö', 'o')
-                          .replace('Ü', 'u').replace('ü', 'u')
-                          .lowercase(Locale.ROOT)
-                      val ascii = Normalizer.normalize(tr, Normalizer.Form.NFD)
-                          .replace(Regex("\\\\p{InCombiningDiacriticalMarks}+"), "")
-                      return ascii
-                          .replace(noise, " ")
-                          .replace(Regex("[^a-z0-9\\\\s]"), " ")
-                          .replace(Regex("\\\\s+"), " ")
-                          .replace(Regex("\\\\s+1$"), "")
-                          .trim()
+              object KareTvUpdater {
+                  fun updatesDir(ctx: Context): File {
+                      val dir = File(ctx.cacheDir, "updates")
+                      if (!dir.exists()) dir.mkdirs()
+                      return dir
                   }
 
-                  fun isMatch(a: String, b: String, yearA: Int? = null, yearB: Int? = null): Boolean {
-                      if (yearA != null && yearB != null && abs(yearA - yearB) > 1) return false
-                      val pa = a.split(Regex("\\\\s+[-/|:]\\\\s+")).map { normalize(it) }.filter { it.length >= 2 } + normalize(a)
-                      val pb = b.split(Regex("\\\\s+[-/|:]\\\\s+")).map { normalize(it) }.filter { it.length >= 2 } + normalize(b)
-                      for (x in pa) for (y in pb) {
-                          if (x == y) return true
-                          if (similarity(x, y) >= 0.86) return true
+                  fun cleanOldApks(ctx: Context): Int {
+                      val dir = updatesDir(ctx)
+                      var deleted = 0
+                      dir.listFiles()?.forEach { f ->
+                          if (f.name.endsWith(".apk") && f.delete()) deleted++
+                      }
+                      return deleted
+                  }
+
+                  fun checkLatest(currentVersion: String): ReleaseInfo? {
+                      val repo = BuildConfig.GITHUB_REPO
+                      if (repo.isBlank()) return null
+                      return runCatching {
+                          val apiUrl = "https://api.github.com/repos/" + repo + "/releases/latest"
+                          val body = KareTvData.fetchText(apiUrl, 8000)
+                          val obj = JSONObject(body)
+                          val tag = obj.optString("tag_name")
+                          val ver = tag.removePrefix("v").trim()
+                          if (ver.isBlank() || !isNewer(ver, currentVersion)) return null
+                          val assets = obj.optJSONArray("assets") ?: return null
+                          var apkUrl = ""
+                          for (i in 0 until assets.length()) {
+                              val a = assets.getJSONObject(i)
+                              val name = a.optString("name")
+                              if (name.endsWith(".apk")) {
+                                  apkUrl = a.optString("browser_download_url")
+                                  break
+                              }
+                          }
+                          if (apkUrl.isBlank()) return null
+                          ReleaseInfo(tag, ver, apkUrl, obj.optString("body"))
+                      }.getOrNull()
+                  }
+
+                  fun downloadAndInstall(ctx: Context, info: ReleaseInfo, onProgress: (Int) -> Unit): Result<Unit> {
+                      return runCatching {
+                          cleanOldApks(ctx)
+                          val outFile = File(updatesDir(ctx), "KareTV-" + info.tag + ".apk")
+                          val conn = (URL(info.apkUrl).openConnection() as HttpURLConnection).apply {
+                              connectTimeout = 10000
+                              readTimeout = 20000
+                              instanceFollowRedirects = true
+                          }
+                          val total = conn.contentLength.coerceAtLeast(1)
+                          var copied = 0L
+                          conn.inputStream.use { input ->
+                              outFile.outputStream().use { output ->
+                                  val buf = ByteArray(16 * 1024)
+                                  var read: Int
+                                  while (input.read(buf).also { read = it } != -1) {
+                                      output.write(buf, 0, read)
+                                      copied += read
+                                      onProgress(((copied * 100L) / total).toInt().coerceIn(0, 100))
+                                  }
+                              }
+                          }
+                          conn.disconnect()
+
+                          val uri: Uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                              FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", outFile)
+                          } else {
+                              Uri.fromFile(outFile)
+                          }
+                          val install = Intent(Intent.ACTION_VIEW).apply {
+                              setDataAndType(uri, "application/vnd.android.package-archive")
+                              addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                          }
+                          ctx.startActivity(install)
+                      }
+                  }
+
+                  private fun isNewer(remote: String, local: String): Boolean {
+                      val r = remote.split(".").map { it.toIntOrNull() ?: 0 }
+                      val l = local.split(".").map { it.toIntOrNull() ?: 0 }
+                      val maxLen = maxOf(r.size, l.size)
+                      for (i in 0 until maxLen) {
+                          val rv = r.getOrElse(i) { 0 }
+                          val lv = l.getOrElse(i) { 0 }
+                          if (rv != lv) return rv > lv
                       }
                       return false
-                  }
-
-                  private fun similarity(a: String, b: String): Double {
-                      if (a == b) return 1.0
-                      if (a.isEmpty() || b.isEmpty()) return 0.0
-                      val dp = IntArray(b.length + 1) { it }
-                      for (i in 1..a.length) {
-                          var prev = dp[0]
-                          dp[0] = i
-                          for (j in 1..b.length) {
-                              val tmp = dp[j]
-                              val cost = if (a[i - 1] == b[j - 1]) 0 else 1
-                              dp[j] = min(min(dp[j] + 1, dp[j - 1] + 1), prev + cost)
-                              prev = tmp
-                          }
-                      }
-                      return 1.0 - (dp[b.length].toDouble() / max(a.length, b.length).toDouble())
                   }
               }
           """)
@@ -358,7 +480,7 @@ jobs:
                           connectTimeout = timeoutMs
                           readTimeout = timeoutMs
                           requestMethod = "GET"
-                          setRequestProperty("User-Agent", "KareTV/1.0")
+                          setRequestProperty("User-Agent", "KareTV/" + BuildConfig.VERSION_NAME)
                       }
                       return try {
                           conn.inputStream.bufferedReader().use { it.readText() }
@@ -371,8 +493,8 @@ jobs:
                       imageCache[urlStr]?.let { return it }
                       return runCatching {
                           val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                              connectTimeout = 6000
-                              readTimeout = 6000
+                              connectTimeout = 7000
+                              readTimeout = 7000
                           }
                           val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
                           conn.disconnect()
@@ -384,9 +506,9 @@ jobs:
                   fun fetchCatalog(type: String, search: String? = null): List<MediaItem> {
                       val endpoint = if (!search.isNullOrBlank()) {
                           val q = URLEncoder.encode(search.trim(), "UTF-8")
-                          "$CINEMETA/catalog/$type/top/search=$q.json"
+                          CINEMETA + "/catalog/" + type + "/top/search=" + q + ".json"
                       } else {
-                          "$CINEMETA/catalog/$type/top.json"
+                          CINEMETA + "/catalog/" + type + "/top.json"
                       }
                       return runCatching {
                           val root = JSONObject(fetchText(endpoint))
@@ -404,7 +526,82 @@ jobs:
                                           year = o.optString("releaseInfo").take(4).toIntOrNull(),
                                           rating = o.optString("imdbRating").toDoubleOrNull(),
                                           posterUrl = o.optString("poster").ifBlank { null },
+                                          backgroundUrl = o.optString("background").ifBlank { null },
                                           description = o.optString("description").ifBlank { null }
+                                      )
+                                  )
+                              }
+                          }
+                      }.getOrDefault(emptyList())
+                  }
+
+                  fun fetchDetail(type: String, imdbId: String): MediaDetail? {
+                      return runCatching {
+                          val url = CINEMETA + "/meta/" + type + "/" + imdbId + ".json"
+                          val meta = JSONObject(fetchText(url)).optJSONObject("meta") ?: return null
+                          val genres = mutableListOf<String>()
+                          meta.optJSONArray("genres")?.let { arr ->
+                              for (i in 0 until arr.length()) genres.add(arr.optString(i))
+                          }
+                          val cast = mutableListOf<String>()
+                          meta.optJSONArray("cast")?.let { arr ->
+                              for (i in 0 until arr.length().coerceAtMost(10)) cast.add(arr.optString(i))
+                          }
+                          val directors = mutableListOf<String>()
+                          meta.optJSONArray("director")?.let { arr ->
+                              for (i in 0 until arr.length()) directors.add(arr.optString(i))
+                          }
+                          var trailerId: String? = null
+                          meta.optJSONArray("trailers")?.let { arr ->
+                              if (arr.length() > 0) {
+                                  trailerId = arr.optJSONObject(0)?.optString("source")?.ifBlank { null }
+                              }
+                          }
+                          MediaDetail(
+                              id = imdbId,
+                              title = meta.optString("name"),
+                              type = type,
+                              releaseInfo = meta.optString("releaseInfo"),
+                              rating = meta.optString("imdbRating").ifBlank { null },
+                              runtime = meta.optString("runtime").ifBlank { null },
+                              posterUrl = meta.optString("poster").ifBlank { null },
+                              backgroundUrl = meta.optString("background").ifBlank { null },
+                              description = meta.optString("description").ifBlank { null },
+                              genres = genres,
+                              cast = cast,
+                              directors = directors,
+                              trailerYoutubeId = trailerId
+                          )
+                      }.getOrNull()
+                  }
+
+                  fun getAddonBaseUrl(ctx: Context): String {
+                      return ctx.getSharedPreferences("karetv_cfg", Context.MODE_PRIVATE)
+                          .getString("addon_base", "") ?: ""
+                  }
+
+                  fun setAddonBaseUrl(ctx: Context, rawUrl: String) {
+                      val clean = rawUrl.trim().removeSuffix("/manifest.json").removeSuffix("/")
+                      ctx.getSharedPreferences("karetv_cfg", Context.MODE_PRIVATE)
+                          .edit().putString("addon_base", clean).apply()
+                  }
+
+                  fun fetchAddonStreams(ctx: Context, type: String, imdbId: String): List<StreamOption> {
+                      val base = getAddonBaseUrl(ctx)
+                      if (base.isBlank()) return emptyList()
+                      return runCatching {
+                          val url = base + "/stream/" + type + "/" + imdbId + ".json"
+                          val arr = JSONObject(fetchText(url, 10000)).optJSONArray("streams") ?: return emptyList()
+                          buildList {
+                              for (i in 0 until arr.length()) {
+                                  val o = arr.optJSONObject(i) ?: continue
+                                  val streamUrl = o.optString("url")
+                                  if (streamUrl.isBlank()) continue
+                                  add(
+                                      StreamOption(
+                                          title = o.optString("title", "Kaynak " + (i + 1)),
+                                          name = o.optString("name", "Akış"),
+                                          url = streamUrl
                                       )
                                   )
                               }
@@ -439,7 +636,13 @@ jobs:
                       }.getOrElse { "Kekik-cloudstream" to emptyList() }
                   }
 
-                  fun saveWatch(ctx: Context, item: MediaItem, positionSec: Int = 60) {
+                  fun saveWatch(
+                      ctx: Context,
+                      item: MediaItem,
+                      streamUrl: String? = null,
+                      positionMs: Long = 0L,
+                      durationMs: Long = 0L
+                  ) {
                       val prefs = ctx.getSharedPreferences("karetv_watch", Context.MODE_PRIVATE)
                       val current = getWatchList(ctx).filterNot { it.id == item.id }.toMutableList()
                       current.add(
@@ -452,12 +655,14 @@ jobs:
                               year = item.year,
                               rating = item.rating,
                               description = item.description,
-                              positionSec = positionSec,
+                              lastStreamUrl = streamUrl,
+                              positionMs = positionMs,
+                              durationMs = durationMs,
                               updatedAt = System.currentTimeMillis()
                           )
                       )
                       val arr = JSONArray()
-                      current.take(40).forEach { w ->
+                      current.take(50).forEach { w ->
                           arr.put(JSONObject().apply {
                               put("id", w.id)
                               put("title", w.title)
@@ -466,12 +671,17 @@ jobs:
                               put("year", w.year ?: 0)
                               put("rating", w.rating ?: 0.0)
                               put("description", w.description ?: "")
-                              put("positionSec", w.positionSec)
+                              put("lastStreamUrl", w.lastStreamUrl ?: "")
+                              put("positionMs", w.positionMs)
+                              put("durationMs", w.durationMs)
                               put("updatedAt", w.updatedAt)
                           })
                       }
                       prefs.edit().putString("items", arr.toString()).apply()
                   }
+
+                  fun getWatchEntry(ctx: Context, id: String): WatchEntry? =
+                      getWatchList(ctx).firstOrNull { it.id == id }
 
                   fun getWatchList(ctx: Context): List<WatchEntry> {
                       val raw = ctx.getSharedPreferences("karetv_watch", Context.MODE_PRIVATE)
@@ -490,13 +700,99 @@ jobs:
                                           year = o.optInt("year", 0).takeIf { it > 0 },
                                           rating = o.optDouble("rating", 0.0).takeIf { it > 0.0 },
                                           description = o.optString("description").ifBlank { null },
-                                          positionSec = o.optInt("positionSec", 0),
+                                          lastStreamUrl = o.optString("lastStreamUrl").ifBlank { null },
+                                          positionMs = o.optLong("positionMs", 0L),
+                                          durationMs = o.optLong("durationMs", 0L),
                                           updatedAt = o.optLong("updatedAt", 0L)
                                       )
                                   )
                               }
                           }.sortedByDescending { it.updatedAt }
                       }.getOrDefault(emptyList())
+                  }
+              }
+          """)
+
+          write("app/src/main/java/com/karetv/tv/PlayerActivity.kt", """\
+              package com.karetv.tv
+
+              import android.net.Uri
+              import android.os.Bundle
+              import android.view.KeyEvent
+              import android.view.WindowManager
+              import androidx.appcompat.app.AppCompatActivity
+              import androidx.media3.common.MediaItem as ExoMediaItem
+              import androidx.media3.exoplayer.ExoPlayer
+              import androidx.media3.ui.PlayerView
+
+              class PlayerActivity : AppCompatActivity() {
+                  private var player: ExoPlayer? = null
+                  private lateinit var item: MediaItem
+                  private var streamUrl: String = ""
+
+                  override fun onCreate(savedInstanceState: Bundle?) {
+                      super.onCreate(savedInstanceState)
+                      window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+                      streamUrl = intent.getStringExtra("streamUrl") ?: ""
+                      item = MediaItem(
+                          id = intent.getStringExtra("id") ?: "",
+                          title = intent.getStringExtra("title") ?: "Video",
+                          type = intent.getStringExtra("type") ?: "movie",
+                          year = intent.getIntExtra("year", 0).takeIf { it > 0 },
+                          rating = intent.getDoubleExtra("rating", 0.0).takeIf { it > 0.0 },
+                          posterUrl = intent.getStringExtra("posterUrl")?.ifBlank { null },
+                          description = intent.getStringExtra("description")?.ifBlank { null }
+                      )
+                      val startMs = intent.getLongExtra("startMs", 0L)
+
+                      val playerView = PlayerView(this).apply {
+                          useController = true
+                          controllerShowTimeoutMs = 4000
+                      }
+                      setContentView(playerView)
+
+                      player = ExoPlayer.Builder(this).build().also { exo ->
+                          playerView.player = exo
+                          exo.setMediaItem(ExoMediaItem.fromUri(Uri.parse(streamUrl)))
+                          exo.prepare()
+                          if (startMs > 5000L) exo.seekTo(startMs)
+                          exo.playWhenReady = true
+                      }
+                  }
+
+                  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                      val exo = player
+                      if (exo != null && event.action == KeyEvent.ACTION_DOWN) {
+                          when (event.keyCode) {
+                              KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                  exo.seekTo((exo.currentPosition + 10_000L).coerceAtMost(exo.duration.coerceAtLeast(0L)))
+                                  return true
+                              }
+                              KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                  exo.seekTo((exo.currentPosition - 10_000L).coerceAtLeast(0L))
+                                  return true
+                              }
+                              KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                                  if (exo.isPlaying) exo.pause() else exo.play()
+                                  return true
+                              }
+                          }
+                      }
+                      return super.dispatchKeyEvent(event)
+                  }
+
+                  override fun onPause() {
+                      super.onPause()
+                      player?.let { exo ->
+                          KareTvData.saveWatch(this, item, streamUrl, exo.currentPosition, exo.duration.coerceAtLeast(0L))
+                      }
+                  }
+
+                  override fun onDestroy() {
+                      super.onDestroy()
+                      player?.release()
+                      player = null
                   }
               }
           """)
@@ -516,11 +812,13 @@ jobs:
               import android.view.inputmethod.EditorInfo
               import android.widget.Button
               import android.widget.EditText
+              import android.widget.FrameLayout
               import android.widget.HorizontalScrollView
               import android.widget.ImageView
               import android.widget.LinearLayout
               import android.widget.ScrollView
               import android.widget.TextView
+              import android.widget.Toast
               import androidx.appcompat.app.AppCompatActivity
               import kotlinx.coroutines.CoroutineScope
               import kotlinx.coroutines.Dispatchers
@@ -543,29 +841,29 @@ jobs:
 
                       val root = LinearLayout(this).apply {
                           orientation = LinearLayout.VERTICAL
-                          setBackgroundColor(Color.parseColor("#0A0D14"))
-                          setPadding(36, 22, 36, 22)
+                          setBackgroundColor(Color.parseColor("#07090F"))
+                          setPadding(42, 24, 42, 20)
                       }
 
                       val topBar = LinearLayout(this).apply {
                           orientation = LinearLayout.HORIZONTAL
                           gravity = Gravity.CENTER_VERTICAL
-                          setPadding(0, 0, 0, 18)
+                          setPadding(0, 0, 0, 20)
                       }
 
                       val logo = ImageView(this).apply {
                           setImageResource(R.drawable.ic_karetv_logo)
-                          layoutParams = LinearLayout.LayoutParams(56, 56).apply { rightMargin = 16 }
+                          layoutParams = LinearLayout.LayoutParams(48, 48).apply { rightMargin = 14 }
                       }
                       val brand = TextView(this).apply {
                           text = "KareTV"
-                          textSize = 24f
+                          textSize = 23f
                           typeface = Typeface.DEFAULT_BOLD
                           setTextColor(Color.WHITE)
                           layoutParams = LinearLayout.LayoutParams(
                               LinearLayout.LayoutParams.WRAP_CONTENT,
                               LinearLayout.LayoutParams.WRAP_CONTENT
-                          ).apply { rightMargin = 32 }
+                          ).apply { rightMargin = 34 }
                       }
                       topBar.addView(logo)
                       topBar.addView(brand)
@@ -574,15 +872,17 @@ jobs:
                       val navSearch = navButton("Ara") { activeTab = "search"; renderSearch() }
                       val navContinue = navButton("Devam Et") { activeTab = "continue"; renderContinue() }
                       val navPlugins = navButton("Eklentiler") { activeTab = "plugins"; renderPlugins() }
+                      val navUpdate = navButton("Ayarlar") { activeTab = "settings"; renderSettings() }
                       topBar.addView(navHome)
                       topBar.addView(navSearch)
                       topBar.addView(navContinue)
                       topBar.addView(navPlugins)
+                      topBar.addView(navUpdate)
 
                       statusText = TextView(this).apply {
-                          text = "v__V_NAME__  •  Kekik-cloudstream yukleniyor..."
+                          text = "v" + BuildConfig.VERSION_NAME
                           textSize = 12f
-                          setTextColor(Color.parseColor("#93C5FD"))
+                          setTextColor(Color.parseColor("#94A3B8"))
                           gravity = Gravity.END
                           layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                       }
@@ -593,6 +893,7 @@ jobs:
                           orientation = LinearLayout.VERTICAL
                       }
                       val scroll = ScrollView(this).apply {
+                          isVerticalScrollBarEnabled = false
                           addView(
                               contentContainer,
                               ViewGroup.LayoutParams(
@@ -609,8 +910,19 @@ jobs:
                           val (name, list) = withContext(Dispatchers.IO) { KareTvData.fetchRepoPlugins() }
                           cachedRepoName = name
                           cachedPlugins = list
-                          statusText.text = "v__V_NAME__  •  " + name + " (" + list.size + " kaynak)"
+                          statusText.text = "v" + BuildConfig.VERSION_NAME + "  •  " + list.size + " kaynak"
                           if (activeTab == "plugins") renderPlugins()
+                      }
+
+                      scope.launch {
+                          val latest = withContext(Dispatchers.IO) { KareTvUpdater.checkLatest(BuildConfig.VERSION_NAME) }
+                          if (latest != null) {
+                              Toast.makeText(
+                                  this@MainActivity,
+                                  "Yeni sürüm var: " + latest.tag + " (Ayarlar → Güncelle)",
+                                  Toast.LENGTH_LONG
+                              ).show()
+                          }
                       }
 
                       renderHome()
@@ -628,9 +940,8 @@ jobs:
 
                   private fun navButton(label: String, onClick: () -> Unit): Button {
                       val bg = GradientDrawable().apply {
-                          cornerRadius = 18f
-                          setColor(Color.parseColor("#161E2E"))
-                          setStroke(2, Color.parseColor("#25334F"))
+                          cornerRadius = 999f
+                          setColor(Color.parseColor("#00000000"))
                       }
                       return Button(this).apply {
                           text = label
@@ -638,18 +949,46 @@ jobs:
                           isAllCaps = false
                           isFocusable = true
                           isFocusableInTouchMode = true
-                          setTextColor(Color.WHITE)
+                          setTextColor(Color.parseColor("#CBD5E1"))
                           background = bg
+                          stateListAnimator = null
                           setPadding(24, 10, 24, 10)
                           layoutParams = LinearLayout.LayoutParams(
                               LinearLayout.LayoutParams.WRAP_CONTENT,
                               LinearLayout.LayoutParams.WRAP_CONTENT
-                          ).apply { rightMargin = 12 }
+                          ).apply { rightMargin = 8 }
                           setOnFocusChangeListener { v, hasFocus ->
-                              bg.setColor(Color.parseColor(if (hasFocus) "#2563EB" else "#161E2E"))
-                              bg.setStroke(if (hasFocus) 3 else 2, Color.parseColor(if (hasFocus) "#93C5FD" else "#25334F"))
-                              v.scaleX = if (hasFocus) 1.06f else 1.0f
-                              v.scaleY = if (hasFocus) 1.06f else 1.0f
+                              bg.setColor(Color.parseColor(if (hasFocus) "#FFFFFF" else "#00000000"))
+                              setTextColor(Color.parseColor(if (hasFocus) "#07090F" else "#CBD5E1"))
+                              v.scaleX = if (hasFocus) 1.05f else 1.0f
+                              v.scaleY = if (hasFocus) 1.05f else 1.0f
+                          }
+                          setOnClickListener { onClick() }
+                      }
+                  }
+
+                  private fun pillAction(label: String, bgHex: String, onClick: () -> Unit): Button {
+                      val bg = GradientDrawable().apply {
+                          cornerRadius = 12f
+                          setColor(Color.parseColor(bgHex))
+                      }
+                      return Button(this).apply {
+                          text = label
+                          textSize = 14f
+                          isAllCaps = false
+                          isFocusable = true
+                          setTextColor(Color.WHITE)
+                          background = bg
+                          stateListAnimator = null
+                          setPadding(26, 14, 26, 14)
+                          layoutParams = LinearLayout.LayoutParams(
+                              LinearLayout.LayoutParams.WRAP_CONTENT,
+                              LinearLayout.LayoutParams.WRAP_CONTENT
+                          ).apply { rightMargin = 14 }
+                          setOnFocusChangeListener { v, hasFocus ->
+                              bg.setStroke(if (hasFocus) 3 else 0, Color.WHITE)
+                              v.scaleX = if (hasFocus) 1.05f else 1.0f
+                              v.scaleY = if (hasFocus) 1.05f else 1.0f
                           }
                           setOnClickListener { onClick() }
                       }
@@ -660,15 +999,15 @@ jobs:
                       val continueList = KareTvData.getWatchList(this)
                       if (continueList.isNotEmpty()) {
                           val items = continueList.map {
-                              MediaItem(it.id, it.title, it.type, it.year, it.rating, it.posterUrl, it.description)
+                              MediaItem(it.id, it.title, it.type, it.year, it.rating, it.posterUrl, null, it.description)
                           }
                           addShelf("İzlemeye Devam Et", items)
                       }
 
                       val loading = TextView(this).apply {
-                          text = "IMDb/Cinemeta vitrini yükleniyor..."
+                          text = "Yükleniyor..."
                           textSize = 16f
-                          setTextColor(Color.parseColor("#94A3B8"))
+                          setTextColor(Color.parseColor("#64748B"))
                           setPadding(0, 16, 0, 16)
                       }
                       contentContainer.addView(loading)
@@ -677,52 +1016,105 @@ jobs:
                           val movies = withContext(Dispatchers.IO) { KareTvData.fetchCatalog("movie") }
                           val series = withContext(Dispatchers.IO) { KareTvData.fetchCatalog("series") }
                           contentContainer.removeView(loading)
-                          if (movies.isNotEmpty()) addShelf("Popüler Filmler", movies)
+                          if (movies.isNotEmpty()) addHero(movies.first())
+                          if (movies.isNotEmpty()) addShelf("Öne Çıkan Filmler", movies)
                           if (series.isNotEmpty()) addShelf("Popüler Diziler", series)
-                          if (movies.isEmpty() && series.isEmpty()) {
-                              contentContainer.addView(TextView(this@MainActivity).apply {
-                                  text = "İnternet bağlantısı kontrol ediliyor..."
-                                  setTextColor(Color.parseColor("#F87171"))
-                                  textSize = 16f
-                              })
+                      }
+                  }
+
+                  private fun addHero(item: MediaItem) {
+                      val heroFrame = FrameLayout(this).apply {
+                          layoutParams = LinearLayout.LayoutParams(
+                              LinearLayout.LayoutParams.MATCH_PARENT, 300
+                          ).apply { bottomMargin = 18 }
+                      }
+                      val bgImg = ImageView(this).apply {
+                          scaleType = ImageView.ScaleType.CENTER_CROP
+                          setBackgroundColor(Color.parseColor("#0F172A"))
+                      }
+                      val scrim = View(this).apply {
+                          background = GradientDrawable(
+                              GradientDrawable.Orientation.LEFT_RIGHT,
+                              intArrayOf(Color.parseColor("#F007090F"), Color.parseColor("#5507090F"))
+                          )
+                      }
+                      val overlay = LinearLayout(this).apply {
+                          orientation = LinearLayout.VERTICAL
+                          gravity = Gravity.CENTER_VERTICAL
+                          setPadding(36, 20, 36, 20)
+                      }
+                      overlay.addView(TextView(this).apply {
+                          text = item.title
+                          textSize = 32f
+                          typeface = Typeface.DEFAULT_BOLD
+                          setTextColor(Color.WHITE)
+                          maxLines = 1
+                      })
+                      val sub = listOfNotNull(
+                          item.year?.toString(),
+                          item.rating?.let { "IMDb ★ " + it }
+                      ).joinToString("  •  ")
+                      overlay.addView(TextView(this).apply {
+                          text = sub
+                          textSize = 14f
+                          setTextColor(Color.parseColor("#38BDF8"))
+                          setPadding(0, 6, 0, 14)
+                      })
+                      overlay.addView(TextView(this).apply {
+                          text = item.description ?: ""
+                          textSize = 13f
+                          setTextColor(Color.parseColor("#CBD5E1"))
+                          maxLines = 2
+                          ellipsize = TextUtils.TruncateAt.END
+                          setPadding(0, 0, 0, 16)
+                      })
+                      val detailBtn = pillAction("İncele / Detay", "#2563EB") { openDetail(item) }
+                      overlay.addView(detailBtn)
+
+                      heroFrame.addView(bgImg, FrameLayout.LayoutParams(-1, -1))
+                      heroFrame.addView(scrim, FrameLayout.LayoutParams(-1, -1))
+                      heroFrame.addView(overlay, FrameLayout.LayoutParams(-1, -1))
+                      contentContainer.addView(heroFrame, 0)
+
+                      val targetImg = item.backgroundUrl ?: item.posterUrl
+                      if (!targetImg.isNullOrBlank()) {
+                          scope.launch {
+                              val bmp = withContext(Dispatchers.IO) { KareTvData.loadBitmap(targetImg) }
+                              if (bmp != null) bgImg.setImageBitmap(bmp)
                           }
                       }
                   }
 
                   private fun renderSearch() {
                       contentContainer.removeAllViews()
-                      val searchRow = LinearLayout(this).apply {
+                      val row = LinearLayout(this).apply {
                           orientation = LinearLayout.HORIZONTAL
                           gravity = Gravity.CENTER_VERTICAL
-                          setPadding(0, 6, 0, 18)
+                          setPadding(0, 8, 0, 20)
+                      }
+                      val inputBg = GradientDrawable().apply {
+                          cornerRadius = 14f
+                          setColor(Color.parseColor("#111827"))
+                          setStroke(2, Color.parseColor("#1E293B"))
                       }
                       val input = EditText(this).apply {
-                          hint = "Film veya dizi adı yazın (örn: Toy Story)"
+                          hint = "Film veya dizi ara (örn: Toy Story)"
                           setHintTextColor(Color.parseColor("#64748B"))
                           setTextColor(Color.WHITE)
-                          setBackgroundColor(Color.parseColor("#161E2E"))
+                          background = inputBg
                           setPadding(24, 16, 24, 16)
                           isSingleLine = true
                           imeOptions = EditorInfo.IME_ACTION_SEARCH
-                          layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                              rightMargin = 14
-                          }
+                          layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = 14 }
                       }
                       val resultsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                      val goSearch = {
+                      val doSearch = {
                           val q = input.text.toString().trim()
                           if (q.isNotEmpty()) {
                               resultsBox.removeAllViews()
-                              val info = TextView(this).apply {
-                                  text = q + " aranıyor..."
-                                  setTextColor(Color.parseColor("#93C5FD"))
-                                  setPadding(0, 8, 0, 12)
-                              }
-                              resultsBox.addView(info)
                               scope.launch {
                                   val m = withContext(Dispatchers.IO) { KareTvData.fetchCatalog("movie", q) }
                                   val s = withContext(Dispatchers.IO) { KareTvData.fetchCatalog("series", q) }
-                                  resultsBox.removeView(info)
                                   if (m.isNotEmpty()) addShelfInto(resultsBox, "Filmler (" + q + ")", m)
                                   if (s.isNotEmpty()) addShelfInto(resultsBox, "Diziler (" + q + ")", s)
                                   if (m.isEmpty() && s.isEmpty()) {
@@ -734,13 +1126,13 @@ jobs:
                               }
                           }
                       }
-                      val searchBtn = navButton("Ara") { goSearch() }
-                      input.setOnEditorActionListener { _, actionId, _ ->
-                          if (actionId == EditorInfo.IME_ACTION_SEARCH) { goSearch(); true } else false
+                      val btn = pillAction("Ara", "#2563EB") { doSearch() }
+                      input.setOnEditorActionListener { _, id, _ ->
+                          if (id == EditorInfo.IME_ACTION_SEARCH) { doSearch(); true } else false
                       }
-                      searchRow.addView(input)
-                      searchRow.addView(searchBtn)
-                      contentContainer.addView(searchRow)
+                      row.addView(input)
+                      row.addView(btn)
+                      contentContainer.addView(row)
                       contentContainer.addView(resultsBox)
                       input.requestFocus()
                   }
@@ -758,7 +1150,7 @@ jobs:
                           return
                       }
                       val items = list.map {
-                          MediaItem(it.id, it.title, it.type, it.year, it.rating, it.posterUrl, it.description)
+                          MediaItem(it.id, it.title, it.type, it.year, it.rating, it.posterUrl, null, it.description)
                       }
                       addShelf("İzlemeye Devam Et", items)
                   }
@@ -766,50 +1158,117 @@ jobs:
                   private fun renderPlugins() {
                       contentContainer.removeAllViews()
                       contentContainer.addView(TextView(this).apply {
-                          text = "Otomatik Eklenen Depo: " + cachedRepoName + " (" + cachedPlugins.size + " eklenti)"
-                          textSize = 20f
+                          text = cachedRepoName + "  (" + cachedPlugins.size + " eklenti)"
+                          textSize = 22f
                           typeface = Typeface.DEFAULT_BOLD
                           setTextColor(Color.WHITE)
-                          setPadding(0, 0, 0, 12)
+                          setPadding(0, 0, 0, 8)
                       })
                       contentContainer.addView(TextView(this).apply {
-                          text = KareTvData.DEFAULT_REPO_URL
-                          textSize = 12f
-                          setTextColor(Color.parseColor("#60A5FA"))
+                          text = "Not: .cs3 dosyaları CloudStream çekirdeğinde çalışır. Doğrudan KareTV içinde oynatma için Ayarlar ekranından Stremio uyumlu addon URL ekleyebilirsin."
+                          textSize = 13f
+                          setTextColor(Color.parseColor("#94A3B8"))
                           setPadding(0, 0, 0, 18)
                       })
-                      if (cachedPlugins.isEmpty()) {
-                          contentContainer.addView(TextView(this).apply {
-                              text = "Kaynak listesi çekiliyor veya bağlantı yok..."
-                              setTextColor(Color.parseColor("#94A3B8"))
-                          })
-                          return
-                      }
                       cachedPlugins.forEach { p ->
-                          val cardBg = GradientDrawable().apply {
+                          val bg = GradientDrawable().apply {
                               cornerRadius = 12f
-                              setColor(Color.parseColor("#131A29"))
-                              setStroke(2, Color.parseColor("#1E293B"))
+                              setColor(Color.parseColor("#0F172A"))
+                              setStroke(1, Color.parseColor("#1E293B"))
                           }
-                          val row = TextView(this).apply {
-                              val badge = if (p.status == 1) "Aktif" else "Bakım"
-                              text = p.name + "  [" + badge + "]   " + p.description
+                          contentContainer.addView(TextView(this).apply {
+                              val status = if (p.status == 1) "Aktif" else "Bakım"
+                              text = p.name + "   •   " + status + "\n" + p.description
                               textSize = 14f
                               setTextColor(Color.WHITE)
-                              background = cardBg
+                              background = bg
                               isFocusable = true
-                              setPadding(20, 14, 20, 14)
-                              layoutParams = LinearLayout.LayoutParams(
-                                  LinearLayout.LayoutParams.MATCH_PARENT,
-                                  LinearLayout.LayoutParams.WRAP_CONTENT
-                              ).apply { bottomMargin = 8 }
+                              setPadding(22, 14, 22, 14)
+                              layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8 }
                               setOnFocusChangeListener { _, hasFocus ->
-                                  cardBg.setStroke(if (hasFocus) 3 else 2, Color.parseColor(if (hasFocus) "#3B82F6" else "#1E293B"))
-                                  cardBg.setColor(Color.parseColor(if (hasFocus) "#1E293B" else "#131A29"))
+                                  bg.setStroke(if (hasFocus) 3 else 1, Color.parseColor(if (hasFocus) "#38BDF8" else "#1E293B"))
+                                  bg.setColor(Color.parseColor(if (hasFocus) "#172033" else "#0F172A"))
+                              }
+                          })
+                      }
+                  }
+
+                  private fun renderSettings() {
+                      contentContainer.removeAllViews()
+                      contentContainer.addView(TextView(this).apply {
+                          text = "KareTV v" + BuildConfig.VERSION_NAME + "  •  Ayarlar & Güncelleme"
+                          textSize = 22f
+                          typeface = Typeface.DEFAULT_BOLD
+                          setTextColor(Color.WHITE)
+                          setPadding(0, 0, 0, 16)
+                      })
+
+                      val updateStatus = TextView(this).apply {
+                          text = "Güncelleme durumu kontrol edilmedi."
+                          textSize = 14f
+                          setTextColor(Color.parseColor("#94A3B8"))
+                          setPadding(0, 0, 0, 14)
+                      }
+                      contentContainer.addView(updateStatus)
+
+                      val updRow = LinearLayout(this).apply {
+                          orientation = LinearLayout.HORIZONTAL
+                          setPadding(0, 0, 0, 26)
+                      }
+                      val checkBtn = pillAction("Güncellemeleri Kontrol Et & İndir", "#2563EB") {
+                          updateStatus.text = "GitHub Releases kontrol ediliyor..."
+                          scope.launch {
+                              val latest = withContext(Dispatchers.IO) { KareTvUpdater.checkLatest(BuildConfig.VERSION_NAME) }
+                              if (latest == null) {
+                                  updateStatus.text = "Uygulaman güncel (v" + BuildConfig.VERSION_NAME + ")."
+                              } else {
+                                  updateStatus.text = "Yeni sürüm bulundu: " + latest.tag + " — indiriliyor..."
+                                  val res = withContext(Dispatchers.IO) {
+                                      KareTvUpdater.downloadAndInstall(this@MainActivity, latest) { pct ->
+                                          runOnUiThread {
+                                              updateStatus.text = latest.tag + " indiriliyor: %" + pct
+                                          }
+                                      }
+                                  }
+                                  if (res.isFailure) {
+                                      updateStatus.text = "İndirme/kurulum hatası: " + res.exceptionOrNull()?.message
+                                  } else {
+                                      updateStatus.text = "Kurulum ekranı açıldı (eski APK önbelleği temizlendi)."
+                                  }
                               }
                           }
-                          contentContainer.addView(row)
                       }
+                      val cleanBtn = pillAction("Eski İndirilen APK'ları Sil", "#334155") {
+                          val count = KareTvUpdater.cleanOldApks(this)
+                          updateStatus.text = count.toString() + " adet eski APK dosyası silindi."
+                      }
+                      updRow.addView(checkBtn)
+                      updRow.addView(cleanBtn)
+                      contentContainer.addView(updRow)
+
+                      contentContainer.addView(TextView(this).apply {
+                          text = "Stremio Uyumlu Akış Eklentisi (Opsiyonel URL)"
+                          textSize = 16f
+                          typeface = Typeface.DEFAULT_BOLD
+                          setTextColor(Color.WHITE)
+                          setPadding(0, 8, 0, 8)
+                      })
+                      val addonInput = EditText(this).apply {
+                          setText(KareTvData.getAddonBaseUrl(this@MainActivity))
+                          hint = "https://ornek-addon-adresi.com"
+                          setHintTextColor(Color.parseColor("#64748B"))
+                          setTextColor(Color.WHITE)
+                          setBackgroundColor(Color.parseColor("#111827"))
+                          setPadding(20, 14, 20, 14)
+                          isSingleLine = true
+                          layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 12 }
+                      }
+                      val saveAddon = pillAction("Addon URL Kaydet", "#0F766E") {
+                          KareTvData.setAddonBaseUrl(this, addonInput.text.toString())
+                          Toast.makeText(this, "Kaydedildi!", Toast.LENGTH_SHORT).show()
+                      }
+                      contentContainer.addView(addonInput)
+                      contentContainer.addView(saveAddon)
                   }
 
                   private fun addShelf(title: String, items: List<MediaItem>) {
@@ -819,14 +1278,14 @@ jobs:
                   private fun addShelfInto(parent: LinearLayout, title: String, items: List<MediaItem>) {
                       parent.addView(TextView(this).apply {
                           text = title
-                          textSize = 19f
+                          textSize = 18f
                           typeface = Typeface.DEFAULT_BOLD
                           setTextColor(Color.parseColor("#F1F5F9"))
-                          setPadding(0, 14, 0, 10)
+                          setPadding(0, 12, 0, 8)
                       })
                       val row = LinearLayout(this).apply {
                           orientation = LinearLayout.HORIZONTAL
-                          setPadding(4, 8, 24, 16)
+                          setPadding(4, 10, 24, 16)
                       }
                       items.forEach { item -> row.addView(buildCard(item)) }
                       parent.addView(HorizontalScrollView(this).apply {
@@ -836,67 +1295,73 @@ jobs:
                   }
 
                   private fun buildCard(item: MediaItem): View {
-                      val bg = GradientDrawable().apply {
-                          cornerRadius = 14f
-                          setColor(Color.parseColor("#131A29"))
-                          setStroke(2, Color.parseColor("#1E293B"))
-                      }
-                      val card = LinearLayout(this).apply {
+                      val wrapper = LinearLayout(this).apply {
                           orientation = LinearLayout.VERTICAL
                           isFocusable = true
                           isFocusableInTouchMode = true
-                          background = bg
-                          setPadding(10, 10, 10, 12)
-                          layoutParams = LinearLayout.LayoutParams(190, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                              rightMargin = 16
+                          layoutParams = LinearLayout.LayoutParams(178, -2).apply { rightMargin = 18 }
+                          setOnClickListener { openDetail(item) }
+                      }
+
+                      val posterFrame = FrameLayout(this).apply {
+                          val bg = GradientDrawable().apply {
+                              cornerRadius = 14f
+                              setColor(Color.parseColor("#111827"))
                           }
-                          setOnFocusChangeListener { v, hasFocus ->
-                              bg.setStroke(if (hasFocus) 4 else 2, Color.parseColor(if (hasFocus) "#60A5FA" else "#1E293B"))
-                              bg.setColor(Color.parseColor(if (hasFocus) "#1D2A44" else "#131A29"))
+                          background = bg
+                          clipToOutline = true
+                          layoutParams = LinearLayout.LayoutParams(178, 256)
+                          wrapper.setOnFocusChangeListener { v, hasFocus ->
+                              bg.setStroke(if (hasFocus) 5 else 0, Color.parseColor("#38BDF8"))
                               v.scaleX = if (hasFocus) 1.07f else 1.0f
                               v.scaleY = if (hasFocus) 1.07f else 1.0f
-                              v.elevation = if (hasFocus) 12f else 0f
-                          }
-                          setOnClickListener {
-                              val intent = Intent(this@MainActivity, DetailActivity::class.java).apply {
-                                  putExtra("id", item.id)
-                                  putExtra("title", item.title)
-                                  putExtra("type", item.type)
-                                  putExtra("year", item.year ?: 0)
-                                  putExtra("rating", item.rating ?: 0.0)
-                                  putExtra("posterUrl", item.posterUrl ?: "")
-                                  putExtra("description", item.description ?: "")
-                              }
-                              startActivity(intent)
+                              v.elevation = if (hasFocus) 16f else 0f
                           }
                       }
 
                       val poster = ImageView(this).apply {
                           scaleType = ImageView.ScaleType.CENTER_CROP
-                          setBackgroundColor(Color.parseColor("#0F172A"))
-                          layoutParams = LinearLayout.LayoutParams(170, 240)
                       }
-                      val name = TextView(this).apply {
+                      posterFrame.addView(poster, FrameLayout.LayoutParams(-1, -1))
+
+                      if (item.rating != null && item.rating > 0.0) {
+                          val badgeBg = GradientDrawable().apply {
+                              cornerRadius = 8f
+                              setColor(Color.parseColor("#CC07090F"))
+                          }
+                          val badge = TextView(this).apply {
+                              text = "★ " + item.rating
+                              textSize = 11f
+                              typeface = Typeface.DEFAULT_BOLD
+                              setTextColor(Color.parseColor("#FBBF24"))
+                              background = badgeBg
+                              setPadding(10, 4, 10, 4)
+                          }
+                          val lp = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+                              topMargin = 8; rightMargin = 8
+                          }
+                          posterFrame.addView(badge, lp)
+                      }
+
+                      val title = TextView(this).apply {
                           text = item.title
                           textSize = 13f
                           typeface = Typeface.DEFAULT_BOLD
                           setTextColor(Color.WHITE)
-                          maxLines = 2
+                          maxLines = 1
                           ellipsize = TextUtils.TruncateAt.END
-                          setPadding(4, 8, 4, 2)
+                          setPadding(4, 8, 2, 0)
                       }
                       val meta = TextView(this).apply {
-                          val yr = item.year?.toString() ?: ""
-                          val rt = item.rating?.let { "★ " + it } ?: ""
-                          text = listOf(yr, rt).filter { it.isNotEmpty() }.joinToString("  •  ")
+                          text = item.year?.toString() ?: ""
                           textSize = 11f
-                          setTextColor(Color.parseColor("#93C5FD"))
-                          setPadding(4, 0, 4, 0)
+                          setTextColor(Color.parseColor("#94A3B8"))
+                          setPadding(4, 0, 2, 0)
                       }
 
-                      card.addView(poster)
-                      card.addView(name)
-                      card.addView(meta)
+                      wrapper.addView(posterFrame)
+                      wrapper.addView(title)
+                      wrapper.addView(meta)
 
                       val pUrl = item.posterUrl
                       if (!pUrl.isNullOrBlank()) {
@@ -905,22 +1370,41 @@ jobs:
                               if (bmp != null) poster.setImageBitmap(bmp)
                           }
                       }
-                      return card
+                      return wrapper
+                  }
+
+                  private fun openDetail(item: MediaItem) {
+                      val intent = Intent(this, DetailActivity::class.java).apply {
+                          putExtra("id", item.id)
+                          putExtra("title", item.title)
+                          putExtra("type", item.type)
+                          putExtra("year", item.year ?: 0)
+                          putExtra("rating", item.rating ?: 0.0)
+                          putExtra("posterUrl", item.posterUrl ?: "")
+                          putExtra("backgroundUrl", item.backgroundUrl ?: "")
+                          putExtra("description", item.description ?: "")
+                      }
+                      startActivity(intent)
                   }
               }
-          """.replace("__V_NAME__", v_name))
+          """)
 
           write("app/src/main/java/com/karetv/tv/DetailActivity.kt", """\
               package com.karetv.tv
 
+              import android.content.Intent
               import android.graphics.Color
               import android.graphics.Typeface
               import android.graphics.drawable.GradientDrawable
+              import android.net.Uri
               import android.os.Bundle
               import android.view.Gravity
+              import android.view.View
               import android.widget.Button
+              import android.widget.FrameLayout
               import android.widget.ImageView
               import android.widget.LinearLayout
+              import android.widget.ScrollView
               import android.widget.TextView
               import android.widget.Toast
               import androidx.appcompat.app.AppCompatActivity
@@ -937,78 +1421,189 @@ jobs:
                   override fun onCreate(savedInstanceState: Bundle?) {
                       super.onCreate(savedInstanceState)
 
-                      val item = MediaItem(
+                      val baseItem = MediaItem(
                           id = intent.getStringExtra("id") ?: "",
                           title = intent.getStringExtra("title") ?: "İçerik",
                           type = intent.getStringExtra("type") ?: "movie",
                           year = intent.getIntExtra("year", 0).takeIf { it > 0 },
                           rating = intent.getDoubleExtra("rating", 0.0).takeIf { it > 0.0 },
                           posterUrl = intent.getStringExtra("posterUrl")?.ifBlank { null },
+                          backgroundUrl = intent.getStringExtra("backgroundUrl")?.ifBlank { null },
                           description = intent.getStringExtra("description")?.ifBlank { null }
                       )
 
-                      val root = LinearLayout(this).apply {
+                      val rootFrame = FrameLayout(this).apply {
+                          setBackgroundColor(Color.parseColor("#07090F"))
+                      }
+                      val backdrop = ImageView(this).apply {
+                          scaleType = ImageView.ScaleType.CENTER_CROP
+                      }
+                      val scrim = View(this).apply {
+                          background = GradientDrawable(
+                              GradientDrawable.Orientation.TOP_BOTTOM,
+                              intArrayOf(Color.parseColor("#9907090F"), Color.parseColor("#F507090F"))
+                          )
+                      }
+                      rootFrame.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
+                      rootFrame.addView(scrim, FrameLayout.LayoutParams(-1, -1))
+
+                      val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false }
+                      val page = LinearLayout(this).apply {
+                          orientation = LinearLayout.VERTICAL
+                          setPadding(52, 42, 52, 42)
+                      }
+
+                      val topRow = LinearLayout(this).apply {
                           orientation = LinearLayout.HORIZONTAL
-                          setBackgroundColor(Color.parseColor("#0A0D14"))
-                          setPadding(48, 40, 48, 40)
                           gravity = Gravity.CENTER_VERTICAL
                       }
-
                       val poster = ImageView(this).apply {
                           scaleType = ImageView.ScaleType.CENTER_CROP
-                          setBackgroundColor(Color.parseColor("#131A29"))
-                          layoutParams = LinearLayout.LayoutParams(280, 410).apply { rightMargin = 40 }
+                          setBackgroundColor(Color.parseColor("#111827"))
+                          layoutParams = LinearLayout.LayoutParams(250, 370).apply { rightMargin = 40 }
                       }
-                      root.addView(poster)
+                      topRow.addView(poster)
 
-                      val infoCol = LinearLayout(this).apply {
+                      val info = LinearLayout(this).apply {
                           orientation = LinearLayout.VERTICAL
-                          layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                          layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                       }
-                      infoCol.addView(TextView(this).apply {
-                          text = item.title
-                          textSize = 30f
+                      val titleView = TextView(this).apply {
+                          text = baseItem.title
+                          textSize = 34f
                           typeface = Typeface.DEFAULT_BOLD
                           setTextColor(Color.WHITE)
-                      })
-                      val metaStr = listOfNotNull(
-                          item.year?.toString(),
-                          item.rating?.let { "IMDb ★ " + it },
-                          item.id.ifBlank { null }
-                      ).joinToString("   •   ")
-                      infoCol.addView(TextView(this).apply {
-                          text = metaStr
+                      }
+                      val metaView = TextView(this).apply {
+                          text = listOfNotNull(baseItem.year?.toString(), baseItem.rating?.let { "IMDb ★ " + it }, baseItem.id).joinToString("   •   ")
                           textSize = 15f
-                          setTextColor(Color.parseColor("#60A5FA"))
-                          setPadding(0, 8, 0, 16)
-                      })
-                      infoCol.addView(TextView(this).apply {
-                          text = item.description ?: "Açıklama bulunamadı."
+                          setTextColor(Color.parseColor("#38BDF8"))
+                          setPadding(0, 8, 0, 12)
+                      }
+                      val genresView = TextView(this).apply {
+                          textSize = 13f
+                          setTextColor(Color.parseColor("#94A3B8"))
+                          setPadding(0, 0, 0, 14)
+                      }
+                      val descView = TextView(this).apply {
+                          text = baseItem.description ?: "Detaylar yükleniyor..."
                           textSize = 15f
-                          setTextColor(Color.parseColor("#CBD5E1"))
+                          setTextColor(Color.parseColor("#E2E8F0"))
                           setLineSpacing(6f, 1f)
-                          setPadding(0, 0, 0, 26)
-                      })
+                          setPadding(0, 0, 0, 16)
+                      }
+                      val castView = TextView(this).apply {
+                          textSize = 13f
+                          setTextColor(Color.parseColor("#CBD5E1"))
+                          setPadding(0, 0, 0, 22)
+                      }
 
                       val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                      val saveBtn = actionBtn("Devam Et'e Kaydet", "#2563EB") {
-                          KareTvData.saveWatch(this, item, 120)
-                          Toast.makeText(this, "Kaldığın yer kaydedildi!", Toast.LENGTH_SHORT).show()
+                      val savedEntry = KareTvData.getWatchEntry(this, baseItem.id)
+                      var trailerYt: String? = null
+
+                      val playBtn = btn(if (savedEntry != null && savedEntry.positionMs > 5000L) "Devam Et" else "Oynat / Kaynak Bul", "#E50914") {
+                          scope.launch {
+                              if (savedEntry?.lastStreamUrl?.isNotBlank() == true) {
+                                  launchPlayer(baseItem, savedEntry.lastStreamUrl, savedEntry.positionMs)
+                                  return@launch
+                              }
+                              val streams = withContext(Dispatchers.IO) {
+                                  KareTvData.fetchAddonStreams(this@DetailActivity, baseItem.type, baseItem.id)
+                              }
+                              if (streams.isNotEmpty()) {
+                                  launchPlayer(baseItem, streams.first().url, 0L)
+                              } else {
+                                  Toast.makeText(
+                                      this@DetailActivity,
+                                      "Kaynak bulunamadı. Ayarlar'dan Stremio addon URL ekleyin.",
+                                      Toast.LENGTH_LONG
+                                  ).show()
+                              }
+                          }
                       }
-                      val backBtn = actionBtn("Geri Dön", "#1E293B") { finish() }
+                      val trailerBtn = btn("Fragman", "#1E293B") {
+                          val yt = trailerYt
+                          if (!yt.isNullOrBlank()) {
+                              startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + yt)))
+                          } else {
+                              Toast.makeText(this, "Fragman bulunamadı.", Toast.LENGTH_SHORT).show()
+                          }
+                      }
+                      val saveBtn = btn("Devam Et'e Kaydet", "#2563EB") {
+                          KareTvData.saveWatch(this, baseItem, savedEntry?.lastStreamUrl, savedEntry?.positionMs ?: 10_000L, savedEntry?.durationMs ?: 0L)
+                          Toast.makeText(this, "Kaydedildi!", Toast.LENGTH_SHORT).show()
+                      }
+                      val backBtn = btn("Geri", "#334155") { finish() }
+
+                      btnRow.addView(playBtn)
+                      btnRow.addView(trailerBtn)
                       btnRow.addView(saveBtn)
                       btnRow.addView(backBtn)
-                      infoCol.addView(btnRow)
-                      root.addView(infoCol)
-                      setContentView(root)
-                      saveBtn.requestFocus()
 
-                      item.posterUrl?.let { url ->
+                      info.addView(titleView)
+                      info.addView(metaView)
+                      info.addView(genresView)
+                      info.addView(descView)
+                      info.addView(castView)
+                      info.addView(btnRow)
+                      topRow.addView(info)
+                      page.addView(topRow)
+
+                      scroll.addView(page)
+                      rootFrame.addView(scroll, FrameLayout.LayoutParams(-1, -1))
+                      setContentView(rootFrame)
+                      playBtn.requestFocus()
+
+                      baseItem.posterUrl?.let { url ->
                           scope.launch {
                               val bmp = withContext(Dispatchers.IO) { KareTvData.loadBitmap(url) }
                               if (bmp != null) poster.setImageBitmap(bmp)
                           }
                       }
+                      scope.launch {
+                          val detail = withContext(Dispatchers.IO) { KareTvData.fetchDetail(baseItem.type, baseItem.id) }
+                          if (detail != null) {
+                              titleView.text = detail.title.ifBlank { baseItem.title }
+                              val parts = listOfNotNull(
+                                  detail.releaseInfo.ifBlank { baseItem.year?.toString() },
+                                  detail.rating?.let { "IMDb ★ " + it },
+                                  detail.runtime,
+                                  detail.id
+                              )
+                              metaView.text = parts.joinToString("   •   ")
+                              if (detail.genres.isNotEmpty()) genresView.text = detail.genres.joinToString("  •  ")
+                              descView.text = detail.description ?: "Açıklama bulunamadı."
+                              val castLines = mutableListOf<String>()
+                              if (detail.directors.isNotEmpty()) castLines.add("Yönetmen: " + detail.directors.joinToString(", "))
+                              if (detail.cast.isNotEmpty()) castLines.add("Oyuncular: " + detail.cast.joinToString(", "))
+                              castView.text = castLines.joinToString("\n")
+                              trailerYt = detail.trailerYoutubeId
+
+                              val bgUrl = detail.backgroundUrl ?: detail.posterUrl ?: baseItem.posterUrl
+                              if (!bgUrl.isNullOrBlank()) {
+                                  val bmp = withContext(Dispatchers.IO) { KareTvData.loadBitmap(bgUrl) }
+                                  if (bmp != null) backdrop.setImageBitmap(bmp)
+                              }
+                          } else {
+                              descView.text = baseItem.description ?: "Açıklama bulunamadı."
+                          }
+                      }
+                  }
+
+                  private fun launchPlayer(item: MediaItem, url: String, startMs: Long) {
+                      val i = Intent(this, PlayerActivity::class.java).apply {
+                          putExtra("id", item.id)
+                          putExtra("title", item.title)
+                          putExtra("type", item.type)
+                          putExtra("year", item.year ?: 0)
+                          putExtra("rating", item.rating ?: 0.0)
+                          putExtra("posterUrl", item.posterUrl ?: "")
+                          putExtra("description", item.description ?: "")
+                          putExtra("streamUrl", url)
+                          putExtra("startMs", startMs)
+                      }
+                      startActivity(i)
                   }
 
                   override fun onDestroy() {
@@ -1016,39 +1611,37 @@ jobs:
                       scope.cancel()
                   }
 
-                  private fun actionBtn(label: String, colorHex: String, onClick: () -> Unit): Button {
+                  private fun btn(label: String, colorHex: String, onClick: () -> Unit): Button {
                       val bg = GradientDrawable().apply {
-                          cornerRadius = 14f
+                          cornerRadius = 12f
                           setColor(Color.parseColor(colorHex))
-                          setStroke(2, Color.parseColor("#60A5FA"))
                       }
                       return Button(this).apply {
                           text = label
+                          textSize = 14f
                           isAllCaps = false
                           isFocusable = true
                           setTextColor(Color.WHITE)
                           background = bg
-                          setPadding(28, 16, 28, 16)
-                          layoutParams = LinearLayout.LayoutParams(
-                              LinearLayout.LayoutParams.WRAP_CONTENT,
-                              LinearLayout.LayoutParams.WRAP_CONTENT
-                          ).apply { rightMargin = 16 }
+                          stateListAnimator = null
+                          setPadding(24, 14, 24, 14)
+                          layoutParams = LinearLayout.LayoutParams(-2, -2).apply { rightMargin = 12 }
                           setOnFocusChangeListener { v, hasFocus ->
-                              v.scaleX = if (hasFocus) 1.06f else 1.0f
-                              v.scaleY = if (hasFocus) 1.06f else 1.0f
-                              bg.setStroke(if (hasFocus) 4 else 2, Color.parseColor(if (hasFocus) "#FFFFFF" else "#60A5FA"))
+                              bg.setStroke(if (hasFocus) 3 else 0, Color.WHITE)
+                              v.scaleX = if (hasFocus) 1.05f else 1.0f
+                              v.scaleY = if (hasFocus) 1.05f else 1.0f
                           }
                           setOnClickListener { onClick() }
                       }
                   }
               }
           """)
-          print("KareTV standalone TV projesi hazirlandi!")
+          print("KareTV v2 hazirlandi!")
           PY
 
       - name: KareTV APK derle
         working-directory: karetv-app
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: APK adini surumle yeniden adlandir
         id: pkg
@@ -1074,12 +1667,11 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           name: "KareTV ${{ steps.version.outputs.tag }}"
           body: |
-            KareTV **${{ steps.version.outputs.tag }}** (hafif bagimsiz Android TV APK).
-            - Ozel **KareTV** logosu ve TV Banner (`320x180`)
-            - Tam D-Pad kumanda odakli koyu TV arayuzu
-            - Otomatik `feroxx/Kekik-cloudstream` (`repo.json`) listesi
-            - API anahtari gerektirmeyen IMDb/Cinemeta afis ve arama vitrini
-            - Kaldigin yeri hatirlama (`İzlemeye Devam Et`)
+            KareTV **${{ steps.version.outputs.tag }}**
+            - Modern koyu TV arayuzu + Hero vitrin banner + odaklaninca buyuyen afis kartlari
+            - Dolu film detay sayfasi: arkaplan afisi, IMDb puani, sure, turler, yonetmen, oyuncular, fragman (YouTube)
+            - Dahili Media3/ExoPlayer oynatici + kaldigin saniyeden devam etme
+            - Sabit paket adi (`com.karetv.tv`) + uygulama icinden GitHub Releases otomatik guncelleme & eski APK temizleme
           files: ${{ steps.pkg.outputs.apk_path }}
           draft: false
           prerelease: false
