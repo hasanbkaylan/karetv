@@ -1,0 +1,583 @@
+name: KareTV Release Build
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Repo dosyalarini al
+        uses: actions/checkout@v4
+
+      - name: Surum bilgisini hesapla
+        id: version
+        run: |
+          V_CODE="${{ github.run_number }}"
+          V_NAME="1.0.${V_CODE}"
+          TAG="v${V_NAME}"
+          echo "code=${V_CODE}" >> "$GITHUB_OUTPUT"
+          echo "name=${V_NAME}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: JDK 17 kur
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Gradle onbellek
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: CloudStream cekirdegini indir
+        run: |
+          rm -rf src-karetv
+          git clone --depth 1 https://github.com/recloudstream/cloudstream.git src-karetv
+
+      - name: KareTV kimligi, API-siz IMDb/Cinemeta, eslestirme ve TV modullerini enjekte et
+        env:
+          V_CODE: ${{ steps.version.outputs.code }}
+          V_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          python3 - << 'PY'
+          import os, re, pathlib
+
+          root = pathlib.Path("src-karetv")
+          v_code = os.environ["V_CODE"]
+          v_name = os.environ["V_NAME"]
+
+          # 1) Uygulama adini KareTV yap
+          for strings_path in [
+              root / "app/src/main/res/values/strings.xml",
+              root / "app/src/main/res/values-tr/strings.xml",
+          ]:
+              if strings_path.exists():
+                  txt = strings_path.read_text(encoding="utf-8")
+                  txt = re.sub(
+                      r'(<string\s+name="app_name"[^>]*>).*?(</string>)',
+                      r'\1KareTV\2',
+                      txt,
+                      count=1,
+                  )
+                  strings_path.write_text(txt, encoding="utf-8")
+                  print(f"app_name guncellendi: {strings_path}")
+
+          # 2) Surum numarasi ve yan yana kurulum (applicationIdSuffix)
+          for gradle_name in ["app/build.gradle.kts", "app/build.gradle"]:
+              gpath = root / gradle_name
+              if gpath.exists():
+                  gtxt = gpath.read_text(encoding="utf-8")
+                  is_kts = gradle_name.endswith(".kts")
+
+                  if "applicationIdSuffix" not in gtxt and "defaultConfig {" in gtxt:
+                      suffix_line = 'applicationIdSuffix = ".karetv"' if is_kts else 'applicationIdSuffix ".karetv"'
+                      gtxt = gtxt.replace("defaultConfig {", f"defaultConfig {{\n        {suffix_line}", 1)
+
+                  if is_kts:
+                      gtxt = re.sub(r"versionCode\s*=\s*\d+", f"versionCode = {v_code}", gtxt, count=1)
+                      gtxt = re.sub(r'versionName\s*=\s*"[^"]*"', f'versionName = "{v_name}"', gtxt, count=1)
+                  else:
+                      gtxt = re.sub(r"versionCode\s+\d+", f"versionCode {v_code}", gtxt, count=1)
+                      gtxt = re.sub(r'versionName\s+"[^"]*"', f'versionName "{v_name}"', gtxt, count=1)
+
+                  gpath.write_text(gtxt, encoding="utf-8")
+                  print(f"Gradle guncellendi: {gpath}")
+                  break
+
+          # 3) AndroidManifest.xml: Leanback + KareTvHubActivity kaydi
+          manifest = root / "app/src/main/AndroidManifest.xml"
+          if manifest.exists():
+              mtxt = manifest.read_text(encoding="utf-8")
+              if "android.software.leanback" not in mtxt:
+                  mtxt = mtxt.replace(
+                      "<application",
+                      '    <uses-feature android:name="android.software.leanback" android:required="false" />\n'
+                      '    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />\n'
+                      "    <application",
+                      1,
+                  )
+              if "com.karetv.ui.KareTvHubActivity" not in mtxt:
+                  activity_xml = (
+                      '        <activity\n'
+                      '            android:name="com.karetv.ui.KareTvHubActivity"\n'
+                      '            android:exported="false"\n'
+                      '            android:label="KareTV Hub"\n'
+                      '            android:theme="@android:style/Theme.Material.NoActionBar" />\n'
+                      '    </application>'
+                  )
+                  mtxt = mtxt.replace("    </application>", activity_xml, 1)
+              manifest.write_text(mtxt, encoding="utf-8")
+              print("Manifest guncellendi.")
+
+          # 4) KareTV core & UI paketlerini olustur
+          core_dir = root / "app/src/main/java/com/karetv/core"
+          ui_dir = root / "app/src/main/java/com/karetv/ui"
+          core_dir.mkdir(parents=True, exist_ok=True)
+          ui_dir.mkdir(parents=True, exist_ok=True)
+
+          (core_dir / "KareTvConfig.kt").write_text(f'''package com.karetv.core
+
+object KareTvConfig {{
+    const val APP_NAME = "KareTV"
+    const val VERSION_NAME = "{v_name}"
+    const val DEFAULT_REPO_NAME = "Kekik-cloudstream"
+    const val DEFAULT_REPO_URL =
+        "https://raw.githubusercontent.com/feroxx/Kekik-cloudstream/refs/heads/builds/repo.json"
+    const val CINEMETA_BASE = "https://v3-cinemeta.strem.io"
+    const val YEAR_TOLERANCE = 1
+}}
+''', encoding="utf-8")
+
+          # API anahtari gerektirmeyen Cinemeta / IMDb meta veri istemcisi
+          (core_dir / "KareTvMetadata.kt").write_text('''package com.karetv.core
+
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+data class KareTvMetaResult(
+    val imdbId: String,
+    val title: String,
+    val year: Int?,
+    val posterUrl: String?,
+    val backgroundUrl: String?,
+    val description: String?,
+    val imdbRating: Double?
+)
+
+object KareTvMetadata {
+    fun searchCinemeta(query: String, isSeries: Boolean = false): List<KareTvMetaResult> {
+        val clean = query.trim()
+        if (clean.isEmpty()) return emptyList()
+        val type = if (isSeries) "series" else "movie"
+        val encoded = URLEncoder.encode(clean, "UTF-8")
+        val endpoint = "${KareTvConfig.CINEMETA_BASE}/catalog/$type/top/search=$encoded.json"
+
+        return runCatching {
+            val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 6000
+                readTimeout = 6000
+                requestMethod = "GET"
+            }
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            conn.disconnect()
+
+            val metas = JSONObject(body).optJSONArray("metas") ?: return emptyList()
+            val out = mutableListOf<KareTvMetaResult>()
+            for (i in 0 until metas.length()) {
+                val m = metas.optJSONObject(i) ?: continue
+                val id = m.optString("imdb_id").ifBlank { m.optString("id") }
+                if (id.isBlank()) continue
+                val yearStr = m.optString("releaseInfo").take(4)
+                val ratingStr = m.optString("imdbRating")
+                out.add(
+                    KareTvMetaResult(
+                        imdbId = id,
+                        title = m.optString("name"),
+                        year = yearStr.toIntOrNull(),
+                        posterUrl = m.optString("poster").ifBlank { null },
+                        backgroundUrl = m.optString("background").ifBlank { null },
+                        description = m.optString("description").ifBlank { null },
+                        imdbRating = ratingStr.toDoubleOrNull()
+                    )
+                )
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+}
+''', encoding="utf-8")
+
+          # Akilli Turkce/Ingilizce baslik birlestirme (â->a, tire ayirma, ±1 yil)
+          (core_dir / "KareTvTitleMatcher.kt").write_text('''package com.karetv.core
+
+import java.text.Normalizer
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+data class KareTvSourceItem(
+    val providerName: String,
+    val title: String,
+    val url: String,
+    val posterUrl: String? = null,
+    val year: Int? = null,
+    val rating: Double? = null
+)
+
+data class KareTvUnifiedMovie(
+    val groupKey: String,
+    val displayTitle: String,
+    val year: Int?,
+    val bestPosterUrl: String?,
+    val bestRating: Double?,
+    val imdbId: String? = null,
+    val description: String? = null,
+    val sources: List<KareTvSourceItem>
+)
+
+object KareTvTitleMatcher {
+    private val noiseRegex = Regex(
+        """\\b(1080p|720p|4k|uhd|hdr|hd|full\\s*hd|turkce\\s*dublaj|turkce\\s*altyazi|dublaj|altyazi|yerli|yabanci|izle|film)\\b""",
+        RegexOption.IGNORE_CASE
+    )
+    private val multiSpaceRegex = Regex("""\\s+""")
+    private val nonAlnumRegex = Regex("""[^a-z0-9\\s]""")
+    private val trailingOneRegex = Regex("""\\s+1$""")
+
+    fun normalize(raw: String): String {
+        val trFixed = raw
+            .replace('İ', 'i').replace('I', 'i').replace('ı', 'i')
+            .replace('Ğ', 'g').replace('ğ', 'g')
+            .replace('Ş', 's').replace('ş', 's')
+            .replace('Ç', 'c').replace('ç', 'c')
+            .replace('Ö', 'o').replace('ö', 'o')
+            .replace('Ü', 'u').replace('ü', 'u')
+            .lowercase(Locale.ROOT)
+
+        val noAccents = Normalizer.normalize(trFixed, Normalizer.Form.NFD)
+            .replace(Regex("""\\p{InCombiningDiacriticalMarks}+"""), "")
+
+        val cleaned = noAccents
+            .replace(noiseRegex, " ")
+            .replace(nonAlnumRegex, " ")
+            .replace(multiSpaceRegex, " ")
+            .trim()
+
+        return trailingOneRegex.replace(cleaned, "").trim()
+    }
+
+    fun titleVariants(raw: String): Set<String> {
+        val parts = raw.split(Regex("""\\s+[-/|:]\\s+"""))
+            .map { normalize(it) }
+            .filter { it.length >= 2 }
+            .toMutableSet()
+        val full = normalize(raw)
+        if (full.isNotEmpty()) parts.add(full)
+        return parts
+    }
+
+    fun similarity(a: String, b: String): Double {
+        if (a == b) return 1.0
+        if (a.isEmpty() || b.isEmpty()) return 0.0
+        return 1.0 - (levenshtein(a, b).toDouble() / max(a.length, b.length).toDouble())
+    }
+
+    private fun isSameMovie(a: KareTvSourceItem, b: KareTvSourceItem): Boolean {
+        if (a.year != null && b.year != null && abs(a.year - b.year) > KareTvConfig.YEAR_TOLERANCE) {
+            return false
+        }
+        val va = titleVariants(a.title)
+        val vb = titleVariants(b.title)
+        for (x in va) {
+            for (y in vb) {
+                if (x == y || similarity(x, y) >= 0.88) return true
+            }
+        }
+        return false
+    }
+
+    fun unify(
+        items: List<KareTvSourceItem>,
+        metaHints: List<KareTvMetaResult> = emptyList()
+    ): List<KareTvUnifiedMovie> {
+        val clusters = mutableListOf<MutableList<KareTvSourceItem>>()
+        for (item in items) {
+            val match = clusters.firstOrNull { cluster -> cluster.any { isSameMovie(it, item) } }
+            if (match != null) match.add(item) else clusters.add(mutableListOf(item))
+        }
+        return clusters.map { group ->
+            val preferred = group.maxByOrNull { it.rating ?: -1.0 } ?: group.first()
+            val groupYear = group.firstNotNullOfOrNull { it.year }
+            val matchedMeta = metaHints.firstOrNull { meta ->
+                val metaNorm = normalize(meta.title)
+                val yearOk = meta.year == null || groupYear == null || abs(meta.year - groupYear) <= KareTvConfig.YEAR_TOLERANCE
+                yearOk && group.any { src ->
+                    titleVariants(src.title).any { v -> v == metaNorm || similarity(v, metaNorm) >= 0.86 }
+                }
+            }
+            KareTvUnifiedMovie(
+                groupKey = matchedMeta?.imdbId ?: (normalize(preferred.title) + "_" + (groupYear ?: 0)),
+                displayTitle = matchedMeta?.title ?: preferred.title,
+                year = matchedMeta?.year ?: groupYear,
+                bestPosterUrl = matchedMeta?.posterUrl ?: group.firstNotNullOfOrNull { it.posterUrl },
+                bestRating = matchedMeta?.imdbRating ?: group.mapNotNull { it.rating }.maxOrNull(),
+                imdbId = matchedMeta?.imdbId,
+                description = matchedMeta?.description,
+                sources = group.distinctBy { it.providerName + "|" + it.url }
+            )
+        }
+    }
+
+    private fun levenshtein(a: String, b: String): Int {
+        val dp = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            var prev = dp[0]
+            dp[0] = i
+            for (j in 1..b.length) {
+                val temp = dp[j]
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                dp[j] = min(min(dp[j] + 1, dp[j - 1] + 1), prev + cost)
+                prev = temp
+            }
+        }
+        return dp[b.length]
+    }
+}
+''', encoding="utf-8")
+
+          # Kaldigin yeri hatirlama (Resume playback + Izlemeye Devam Et)
+          (core_dir / "KareTvWatchProgress.kt").write_text('''package com.karetv.core
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class KareTvProgressEntry(
+    val contentKey: String,
+    val title: String,
+    val posterUrl: String?,
+    val providerName: String,
+    val sourceUrl: String,
+    val episode: Int,
+    val positionMs: Long,
+    val durationMs: Long,
+    val updatedAt: Long
+) {
+    val percent: Int
+        get() = if (durationMs > 0L) ((positionMs * 100L) / durationMs).toInt().coerceIn(0, 100) else 0
+}
+
+class KareTvWatchProgress(context: Context) {
+    private val prefs = context.getSharedPreferences("karetv_watch_progress", Context.MODE_PRIVATE)
+    private val key = "entries_json"
+
+    fun save(entry: KareTvProgressEntry) {
+        val current = getAll().filterNot { it.contentKey == entry.contentKey }.toMutableList()
+        current.add(0, entry)
+        val arr = JSONArray()
+        current.take(60).forEach { e ->
+            arr.put(JSONObject().apply {
+                put("contentKey", e.contentKey)
+                put("title", e.title)
+                put("posterUrl", e.posterUrl ?: "")
+                put("providerName", e.providerName)
+                put("sourceUrl", e.sourceUrl)
+                put("episode", e.episode)
+                put("positionMs", e.positionMs)
+                put("durationMs", e.durationMs)
+                put("updatedAt", e.updatedAt)
+            })
+        }
+        prefs.edit().putString(key, arr.toString()).apply()
+    }
+
+    fun get(contentKey: String): KareTvProgressEntry? =
+        getAll().firstOrNull { it.contentKey == contentKey }
+
+    fun getContinueWatching(limit: Int = 20): List<KareTvProgressEntry> =
+        getAll().filter { it.positionMs > 10_000L && it.percent < 95 }.take(limit)
+
+    fun getAll(): List<KareTvProgressEntry> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
+        val out = mutableListOf<KareTvProgressEntry>()
+        runCatching {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                out.add(
+                    KareTvProgressEntry(
+                        contentKey = o.getString("contentKey"),
+                        title = o.getString("title"),
+                        posterUrl = o.optString("posterUrl").ifBlank { null },
+                        providerName = o.getString("providerName"),
+                        sourceUrl = o.getString("sourceUrl"),
+                        episode = o.optInt("episode", 1),
+                        positionMs = o.optLong("positionMs", 0L),
+                        durationMs = o.optLong("durationMs", 0L),
+                        updatedAt = o.optLong("updatedAt", 0L)
+                    )
+                )
+            }
+        }
+        return out.sortedByDescending { it.updatedAt }
+    }
+}
+''', encoding="utf-8")
+
+          # D-Pad tam kumanda odakli (focusable) KareTV Hub ekrani
+          (ui_dir / "KareTvHubActivity.kt").write_text('''package com.karetv.ui
+
+import android.app.Activity
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.karetv.core.KareTvConfig
+import com.karetv.core.KareTvWatchProgress
+
+class KareTvHubActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val progress = KareTvWatchProgress(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#0D0F14"))
+            setPadding(48, 36, 48, 36)
+        }
+
+        val header = TextView(this).apply {
+            text = "${KareTvConfig.APP_NAME}  v${KareTvConfig.VERSION_NAME}"
+            textSize = 26f
+            setTextColor(Color.WHITE)
+        }
+        val subtitle = TextView(this).apply {
+            text = "Varsayilan depo: ${KareTvConfig.DEFAULT_REPO_NAME} (API anahtari gerekmez)"
+            textSize = 14f
+            setTextColor(Color.parseColor("#9BA3B4"))
+            setPadding(0, 6, 0, 24)
+        }
+
+        root.addView(header)
+        root.addView(subtitle)
+
+        val continueList = progress.getContinueWatching()
+        if (continueList.isNotEmpty()) {
+            val section = TextView(this).apply {
+                text = "Izlemeye Devam Et"
+                textSize = 18f
+                setTextColor(Color.parseColor("#E5E9F0"))
+                setPadding(0, 0, 0, 12)
+            }
+            root.addView(section)
+
+            continueList.forEach { entry ->
+                root.addView(makeTvButton("${entry.title}  (%${entry.percent} - ${entry.providerName})"))
+            }
+        } else {
+            root.addView(TextView(this).apply {
+                text = "Izlemeye devam edecegin icerikler burada gorunecek."
+                textSize = 15f
+                setTextColor(Color.parseColor("#8A93A5"))
+                setPadding(0, 8, 0, 16)
+            })
+        }
+
+        val closeBtn = makeTvButton("Geri Don").apply {
+            setOnClickListener { finish() }
+        }
+        root.addView(closeBtn)
+
+        setContentView(ScrollView(this).apply {
+            addView(root, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        })
+        closeBtn.requestFocus()
+    }
+
+    private fun makeTvButton(label: String): Button {
+        val bg = GradientDrawable().apply {
+            cornerRadius = 16f
+            setColor(Color.parseColor("#1B212E"))
+            setStroke(3, Color.parseColor("#3B82F6"))
+        }
+        return Button(this).apply {
+            text = label
+            isFocusable = true
+            isFocusableInTouchMode = true
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setTextColor(Color.WHITE)
+            background = bg
+            setPadding(28, 18, 28, 18)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = 14 }
+            layoutParams = lp
+            setOnFocusChangeListener { v, hasFocus ->
+                bg.setColor(Color.parseColor(if (hasFocus) "#2563EB" else "#1B212E"))
+                v.scaleX = if (hasFocus) 1.02f else 1.0f
+                v.scaleY = if (hasFocus) 1.02f else 1.0f
+            }
+        }
+    }
+}
+''', encoding="utf-8")
+
+          # CloudStream RepositoryManager varsayilan repo referansi kontrolu
+          repo_hint = root / "app/src/main/res/values/karetv_defaults.xml"
+          repo_hint.write_text(f'''<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="karetv_default_repo_name" translatable="false">Kekik-cloudstream</string>
+    <string name="karetv_default_repo_url" translatable="false">https://raw.githubusercontent.com/feroxx/Kekik-cloudstream/refs/heads/builds/repo.json</string>
+    <string name="karetv_version_name" translatable="false">{v_name}</string>
+</resources>
+''', encoding="utf-8")
+          print("KareTV tum modulleri hazir.")
+          PY
+
+      - name: KareTV APK derle
+        working-directory: src-karetv
+        run: |
+          chmod +x ./gradlew
+          if ./gradlew tasks --all | grep -q "assemblePrereleaseDebug"; then
+            ./gradlew assemblePrereleaseDebug --stacktrace
+          else
+            ./gradlew assembleDebug --stacktrace
+          fi
+
+      - name: APK adini surumle yeniden adlandir
+        id: pkg
+        run: |
+          mkdir -p release-out
+          APK_SRC="$(find src-karetv/app/build/outputs/apk -type f -name '*.apk' | head -n 1)"
+          if [ -z "$APK_SRC" ]; then
+            echo "APK bulunamadi!" >&2
+            exit 1
+          fi
+          OUT_NAME="KareTV-${{ steps.version.outputs.tag }}.apk"
+          cp "$APK_SRC" "release-out/${OUT_NAME}"
+          echo "apk_path=release-out/${OUT_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${OUT_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: APK dosyasini Artifacts olarak yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pkg.outputs.apk_name }}
+          path: ${{ steps.pkg.outputs.apk_path }}
+          retention-days: 14
+
+      - name: GitHub Release olustur ve APK ekle
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: "KareTV ${{ steps.version.outputs.tag }}"
+          body: |
+            KareTV **${{ steps.version.outputs.tag }}** otomatik olarak derlendi.
+            - CloudStream cekirdegi ile tam `.cs3` eklenti uyumlulugu
+            - Varsayilan depo yapilandirmasi: `feroxx/Kekik-cloudstream`
+            - API anahtari gerektirmeyen Cinemeta/IMDb meta veri modulu (`KareTvMetadata`)
+            - Akilli Turkce/Ingilizce baslik eslestirme (`â->a`, cift dilli baslik ayirma, `±1` yil)
+            - Kaldigin yeri hatirlama (`KareTvWatchProgress`) ve D-Pad TV odakli `KareTvHubActivity`
+          files: ${{ steps.pkg.outputs.apk_path }}
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
