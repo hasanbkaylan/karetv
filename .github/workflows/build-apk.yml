@@ -38,16 +38,23 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Sabit imza anahtari hazirla
+      - name: Sabit imza anahtarini otomatik olustur ve sakla
         run: |
           mkdir -p signing
           if [ -f "karetv-release.jks" ]; then
             cp karetv-release.jks signing/karetv.jks
+            echo "Mevcut sabit imza anahtari kullaniliyor."
           else
-            keytool -genkeypair -v -keystore signing/karetv.jks \
+            keytool -genkeypair -v -keystore karetv-release.jks \
               -alias karetv -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass karetv123 -keypass karetv123 \
               -dname "CN=KareTV, OU=TV, O=KareTV, L=TR, S=TR, C=TR"
+            cp karetv-release.jks signing/karetv.jks
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add karetv-release.jks
+            git commit -m "chore: sabit KareTV imza anahtari eklendi [skip ci]" || true
+            git push || true
           fi
 
       - name: KareTV modern Android TV projesini olustur
@@ -1178,7 +1185,7 @@ jobs:
                           }
                           contentContainer.addView(TextView(this).apply {
                               val status = if (p.status == 1) "Aktif" else "Bakım"
-                              text = p.name + "   •   " + status + "\n" + p.description
+                              text = p.name + "   •   " + status + "\\n" + p.description
                               textSize = 14f
                               setTextColor(Color.WHITE)
                               background = bg
@@ -1577,7 +1584,7 @@ jobs:
                               val castLines = mutableListOf<String>()
                               if (detail.directors.isNotEmpty()) castLines.add("Yönetmen: " + detail.directors.joinToString(", "))
                               if (detail.cast.isNotEmpty()) castLines.add("Oyuncular: " + detail.cast.joinToString(", "))
-                              castView.text = castLines.joinToString("\n")
+                              castView.text = castLines.joinToString("\\n")
                               trailerYt = detail.trailerYoutubeId
 
                               val bgUrl = detail.backgroundUrl ?: detail.posterUrl ?: baseItem.posterUrl
@@ -1636,7 +1643,7 @@ jobs:
                   }
               }
           """)
-          print("KareTV v2 hazirlandi!")
+          print("KareTV hazirlandi!")
           PY
 
       - name: KareTV APK derle
@@ -1671,7 +1678,7 @@ jobs:
             - Modern koyu TV arayuzu + Hero vitrin banner + odaklaninca buyuyen afis kartlari
             - Dolu film detay sayfasi: arkaplan afisi, IMDb puani, sure, turler, yonetmen, oyuncular, fragman (YouTube)
             - Dahili Media3/ExoPlayer oynatici + kaldigin saniyeden devam etme
-            - Sabit paket adi (`com.karetv.tv`) + uygulama icinden GitHub Releases otomatik guncelleme & eski APK temizleme
+            - Sabit paket adi (`com.karetv.tv`) + otomatik sabit imza anahtari + uygulama icinden guncelleme & eski APK temizleme
           files: ${{ steps.pkg.outputs.apk_path }}
           draft: false
           prerelease: false
